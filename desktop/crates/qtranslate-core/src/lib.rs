@@ -1,14 +1,10 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! qTranslate core: LLM providers and translation logic, independent of any UI.
+//!
+//! - [`llm`]: a generic streaming chat interface ([`llm::ChatProvider`]) with Claude and
+//!   OpenAI-compatible implementations. Nothing in it is translation-specific, so other
+//!   features (e.g. live meeting translation) can reuse it with multi-turn context.
+//! - [`translate`]: languages, language detection, prompts and the [`translate::Translator`]
+//!   that turns a [`translate::TranslateJob`] into a stream of events.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub mod llm;
+pub mod translate;
