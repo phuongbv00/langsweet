@@ -1,0 +1,48 @@
+[package]
+name = "qtranslate"
+version = "0.2.0"
+description = "Select text anywhere, press a shortcut, read the translation"
+authors = ["qTranslate"]
+license = "MIT"
+edition = "2024"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "qtranslate_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri-plugin-store = "2"
+tauri-plugin-clipboard-manager = "2"
+qtranslate-core = { version = "0.1.0", path = "../crates/qtranslate-core" }
+futures-util = "0.3.34"
+thiserror = "2.0.21"
+window-vibrancy = "0.8.1"
+enigo = "0.6.1"
+log = "0.4.35"
+tokio = { version = "1.54.2", features = ["sync", "time"] }
+arboard = { version = "3.7.0", features = ["wayland-data-control"] }
+keyring = "4.2.0"
+
+
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-autostart = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+accessibility-sys = "0.2.0"
+core-foundation = "0.10.1"
+macos-accessibility-client = "0.0.2"
