@@ -1,6 +1,5 @@
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart"
-import { openUrl } from "@tauri-apps/plugin-opener"
-import { CircleCheck, CircleX } from "lucide-react"
+import { CircleCheck } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -8,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { app } from "@/lib/ipc"
 import { useSettings } from "./context"
-import { Row, Section } from "./layout"
+import { Badge, Row, Section } from "./layout"
 
 export function GeneralSettings() {
   const { settings, catalog, platform, update } = useSettings()
@@ -28,17 +27,17 @@ export function GeneralSettings() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <Section
-        title="Languages"
-        footer="The source language is detected automatically. Text already in this language is translated into English (or Vietnamese if English is selected)."
-      >
-        <Row label="Translate into">
+    <>
+      <Section title="Languages">
+        <Row
+          label="Translate into"
+          description="The source language is detected automatically. Text already in this language is translated into English (or Vietnamese if English is selected)."
+        >
           <Select
             value={settings.general.primaryLanguage}
             onValueChange={(id) => update((s) => void (s.general.primaryLanguage = id))}
           >
-            <SelectTrigger className="w-52">
+            <SelectTrigger className="w-48">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -53,7 +52,11 @@ export function GeneralSettings() {
       </Section>
 
       <Section title="System">
-        <Row label="Launch qTranslate at login" htmlFor="launch-at-login">
+        <Row
+          label="Launch at login"
+          description="Start qTranslate in the background when you sign in."
+          htmlFor="launch-at-login"
+        >
           <Switch
             id="launch-at-login"
             checked={launchAtLogin ?? false}
@@ -62,35 +65,30 @@ export function GeneralSettings() {
           />
         </Row>
         {platform.os === "macos" && (
-          <Row label="Accessibility access">
+          <Row
+            label={
+              <>
+                Accessibility access <Badge>macOS</Badge>
+              </>
+            }
+            description={
+              platform.accessibilityTrusted
+                ? "Lets qTranslate read the text you select in other apps."
+                : "Needed to read the text you select in other apps. Enable qTranslate in Privacy & Security → Accessibility."
+            }
+          >
             {platform.accessibilityTrusted ? (
-              <span className="flex items-center gap-1.5 text-sm">
+              <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
                 <CircleCheck className="size-4 text-green-600" /> Granted
               </span>
             ) : (
-              <>
-                <span className="flex items-center gap-1.5 text-sm">
-                  <CircleX className="size-4 text-destructive" /> Not granted
-                </span>
-                <Button size="sm" variant="outline" onClick={() => app.openAccessibilitySettings()}>
-                  Open System Settings
-                </Button>
-              </>
+              <Button variant="secondary" onClick={() => app.openAccessibilitySettings()}>
+                Open System Settings
+              </Button>
             )}
           </Row>
         )}
       </Section>
-
-      <Section>
-        <Row label="Version">
-          <span className="selectable text-sm text-muted-foreground">{platform.version}</span>
-        </Row>
-        <Row label="Source code">
-          <Button variant="link" className="h-auto p-0" onClick={() => openUrl("https://github.com/phuongbv00/qtranslate")}>
-            GitHub repository
-          </Button>
-        </Row>
-      </Section>
-    </div>
+    </>
   )
 }

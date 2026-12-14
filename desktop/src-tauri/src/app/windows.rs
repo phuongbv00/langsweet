@@ -22,7 +22,7 @@ pub fn open_settings(app: &AppHandle) {
     // Frameless: the page draws its own title bar, so it looks the same on every OS.
     let result = WebviewWindowBuilder::new(app, SETTINGS_LABEL, WebviewUrl::App("settings.html".into()))
         .title("qTranslate Settings")
-        .inner_size(640.0 + 2.0 * FRAME_INSET, 600.0 + 2.0 * FRAME_INSET)
+        .inner_size(780.0 + 2.0 * FRAME_INSET, 560.0 + 2.0 * FRAME_INSET)
         .decorations(false)
         .transparent(true)
         .shadow(false)

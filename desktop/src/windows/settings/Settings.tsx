@@ -1,58 +1,79 @@
 import { getCurrentWindow } from "@tauri-apps/api/window"
-import { KeyRound, Settings2, X } from "lucide-react"
+import { openUrl } from "@tauri-apps/plugin-opener"
+import { ArrowUpRight, KeyRound, Settings2, X } from "lucide-react"
+import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { WindowFrame } from "@/components/WindowFrame"
 import { featureSettingsSections, type SettingsSection } from "@/features/registry"
+import { cn } from "@/lib/utils"
+import { useSettings } from "./context"
 import { GeneralSettings } from "./GeneralSettings"
 import { ProviderSettings } from "./ProviderSettings"
 
-const sections: SettingsSection[] = [
-  { id: "general", title: "General", icon: Settings2, Component: GeneralSettings },
-  { id: "provider", title: "Provider", icon: KeyRound, Component: ProviderSettings },
-  ...featureSettingsSections,
+const groups: SettingsSection[][] = [
+  [
+    { id: "general", title: "General", icon: Settings2, Component: GeneralSettings },
+    { id: "provider", title: "Provider", icon: KeyRound, Component: ProviderSettings },
+  ],
+  featureSettingsSections,
 ]
 
 export function Settings() {
+  const { platform } = useSettings()
+  const [active, setActive] = useState(groups[0][0].id)
+  const Current = groups.flat().find((s) => s.id === active)!.Component
+
   return (
     <WindowFrame fill>
-      <Tabs defaultValue="general" className="flex min-h-0 flex-1 flex-col gap-0">
-        {/* Our own title bar, the same on every OS: drag anywhere on it, close on the right. */}
-        <header data-tauri-drag-region className="flex shrink-0 flex-col gap-2.5 border-b px-4 pt-3 pb-3">
-          <div data-tauri-drag-region className="flex h-7 items-center">
-            <div className="size-7" />
-            <h1 data-tauri-drag-region className="flex-1 text-center text-sm font-semibold">
-              qTranslate Settings
-            </h1>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="rounded-full text-muted-foreground"
-              aria-label="Close"
-              onClick={() => getCurrentWindow().close()}
-            >
-              <X />
-            </Button>
-          </div>
-          <div data-tauri-drag-region className="flex justify-center">
-            <TabsList>
-              {sections.map(({ id, title, icon: Icon }) => (
-                <TabsTrigger key={id} value={id} className="px-3">
+      {/* Our own title bar, the same on every OS. */}
+      <header data-tauri-drag-region className="flex h-12 shrink-0 items-center justify-between border-b pr-2.5 pl-5">
+        <h1 data-tauri-drag-region className="text-[15px] font-semibold">
+          Settings
+        </h1>
+        <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={() => getCurrentWindow().close()}>
+          <X />
+        </Button>
+      </header>
+
+      <div className="flex min-h-0 flex-1">
+        <nav className="flex w-52 shrink-0 flex-col border-r p-3">
+          {groups.map((group, i) => (
+            <div key={i} className={cn("flex flex-col gap-0.5", i > 0 && "mt-3 border-t pt-3")}>
+              {group.map(({ id, title, icon: Icon }) => (
+                <button
+                  key={id}
+                  onClick={() => setActive(id)}
+                  className={cn(
+                    "flex h-9 items-center gap-3 rounded-lg px-3 text-left text-sm transition-colors",
+                    "[&_svg]:size-4 [&_svg]:shrink-0",
+                    id === active ? "bg-accent font-medium text-accent-foreground" : "hover:bg-accent/60",
+                  )}
+                >
                   <Icon /> {title}
-                </TabsTrigger>
+                </button>
               ))}
-            </TabsList>
-          </div>
-        </header>
-        <div className="min-h-0 flex-1 overflow-y-auto bg-muted/40 px-6 py-5">
-          {sections.map(({ id, Component }) => (
-            <TabsContent key={id} value={id}>
-              <Component />
-            </TabsContent>
+            </div>
           ))}
-        </div>
-      </Tabs>
+          <div className="flex-1" />
+          <button
+            onClick={() => openUrl("https://github.com/phuongbv00/qtranslate")}
+            title="Open the GitHub repository"
+            className="flex h-9 items-center justify-between rounded-lg px-3 text-sm text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+          >
+            <span>
+              qTranslate <span className="tabular-nums">{platform.version}</span>
+            </span>
+            <ArrowUpRight className="size-4" />
+          </button>
+        </nav>
+
+        <main key={active} className="min-h-0 flex-1 overflow-y-auto px-7 py-5">
+          <div className="flex flex-col gap-8">
+            <Current />
+          </div>
+        </main>
+      </div>
     </WindowFrame>
   )
 }

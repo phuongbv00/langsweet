@@ -46,7 +46,7 @@ export function HotkeyRecorder({
 
   return (
     <Button
-      variant={recording ? "default" : "outline"}
+      variant={recording ? "default" : "secondary"}
       className="min-w-32 font-mono"
       onClick={() => setRecordingState(!recording)}
     >

@@ -38,41 +38,48 @@ export function ProviderSettings() {
     }
   }
 
+  const keyStore = `Stored in ${KEY_STORE[platform.os]}.`
+
   return (
-    <div className="flex flex-col gap-6">
-      <Tabs
-        value={provider.kind}
-        onValueChange={(kind) => {
-          setTest({ kind: "idle" })
-          update((s) => void (s.provider.kind = kind as ProviderKind))
-        }}
-      >
-        <TabsList className="w-full">
-          <TabsTrigger value="claude">Claude (Anthropic)</TabsTrigger>
-          <TabsTrigger value="openAICompatible">OpenAI-compatible</TabsTrigger>
-        </TabsList>
-      </Tabs>
+    <>
+      <Section title="Provider">
+        <Row label="Service" description="Where translations are sent.">
+          <Tabs
+            value={provider.kind}
+            onValueChange={(kind) => {
+              setTest({ kind: "idle" })
+              update((s) => void (s.provider.kind = kind as ProviderKind))
+            }}
+          >
+            <TabsList>
+              <TabsTrigger value="claude">Claude</TabsTrigger>
+              <TabsTrigger value="openAICompatible">OpenAI-compatible</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        </Row>
+      </Section>
 
       {provider.kind === "claude" ? (
-        <Section
-          title="Claude"
-          footer={`Get an API key at console.anthropic.com → API Keys. Keys are stored in ${KEY_STORE[platform.os]}.`}
-        >
-          <Row label="API key" htmlFor="claude-key">
+        <Section title="Claude">
+          <Row
+            label="API key"
+            description={`Get one at console.anthropic.com → API Keys. ${keyStore}`}
+            htmlFor="claude-key"
+          >
             <ApiKeyInput id="claude-key" kind="claude" placeholder="sk-ant-…" />
           </Row>
-          <Row label="Model" htmlFor="claude-model">
+          <Row label="Model" description="Pick a preset or enter any model ID." htmlFor="claude-model">
             <Input
               id="claude-model"
-              className="w-56"
+              className="w-44"
               value={provider.claudeModel}
               placeholder={catalog.defaultSettings.provider.claudeModel}
               onChange={(e) => updateDebounced((s) => void (s.provider.claudeModel = e.target.value))}
             />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline">
-                  Presets <ChevronDown />
+                <Button variant="secondary" size="icon" aria-label="Model presets">
+                  <ChevronDown />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -86,26 +93,27 @@ export function ProviderSettings() {
           </Row>
         </Section>
       ) : (
-        <Section
-          title="OpenAI-compatible"
-          footer="Examples: OpenAI https://api.openai.com/v1 · OpenRouter https://openrouter.ai/api/v1 · Ollama http://localhost:11434/v1"
-        >
-          <Row label="Base URL" htmlFor="openai-base">
+        <Section title="OpenAI-compatible">
+          <Row
+            label="Base URL"
+            description="OpenAI, OpenRouter, Ollama (http://localhost:11434/v1), LM Studio…"
+            htmlFor="openai-base"
+          >
             <Input
               id="openai-base"
-              className="w-80"
+              className="w-56"
               value={provider.openAIBaseURL}
               placeholder={catalog.openAIDefaultBaseURL}
               onChange={(e) => updateDebounced((s) => void (s.provider.openAIBaseURL = e.target.value))}
             />
           </Row>
-          <Row label="API key" htmlFor="openai-key">
-            <ApiKeyInput id="openai-key" kind="openAICompatible" placeholder="Leave empty if the server needs none (e.g. Ollama)" />
+          <Row label="API key" description={`Leave empty if the server needs none. ${keyStore}`} htmlFor="openai-key">
+            <ApiKeyInput id="openai-key" kind="openAICompatible" placeholder="Optional" />
           </Row>
-          <Row label="Model" htmlFor="openai-model">
+          <Row label="Model" description="The model name the server expects." htmlFor="openai-model">
             <Input
               id="openai-model"
-              className="w-80"
+              className="w-56"
               value={provider.openAIModel}
               placeholder={catalog.defaultSettings.provider.openAIModel}
               onChange={(e) => updateDebounced((s) => void (s.provider.openAIModel = e.target.value))}
@@ -115,24 +123,30 @@ export function ProviderSettings() {
       )}
 
       <Section>
-        <div className="flex min-h-12 items-center gap-3 px-4 py-2">
-          <Button variant="outline" onClick={runTest} disabled={test.kind === "running"}>
-            Test connection
+        <Row
+          label="Test connection"
+          description={
+            test.kind === "idle" ? (
+              "Sends a short request with the settings above."
+            ) : test.kind === "running" ? (
+              "Connecting…"
+            ) : test.kind === "success" ? (
+              <span className="flex items-center gap-1.5 text-green-600">
+                <CircleCheck className="size-3.5 shrink-0" /> {test.text}
+              </span>
+            ) : (
+              <span className="selectable flex items-start gap-1.5 whitespace-pre-wrap text-destructive">
+                <CircleX className="mt-0.5 size-3.5 shrink-0" /> {test.text}
+              </span>
+            )
+          }
+        >
+          <Button variant="secondary" onClick={runTest} disabled={test.kind === "running"}>
+            {test.kind === "running" && <Spinner />} Test
           </Button>
-          {test.kind === "running" && <Spinner />}
-          {test.kind === "success" && (
-            <span className="flex items-center gap-1.5 text-sm text-green-600">
-              <CircleCheck className="size-4 shrink-0" /> {test.text}
-            </span>
-          )}
-          {test.kind === "failure" && (
-            <span className="selectable flex items-start gap-1.5 text-sm whitespace-pre-wrap text-destructive">
-              <CircleX className="mt-0.5 size-4 shrink-0" /> {test.text}
-            </span>
-          )}
-        </div>
+        </Row>
       </Section>
-    </div>
+    </>
   )
 }
 
@@ -162,7 +176,7 @@ function ApiKeyInput({ id, kind, placeholder }: { id: string; kind: ProviderKind
       <Input
         id={id}
         type="password"
-        className="w-80"
+        className="w-56"
         autoComplete="off"
         spellCheck={false}
         value={value}
