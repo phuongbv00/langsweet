@@ -58,11 +58,14 @@ pub fn run() {
                 app::request_accessibility();
             }
             let args: Vec<String> = std::env::args().collect();
-            if !handle_cli(&handle, &args, false)
-                && settings.provider.kind == ProviderKind::Claude
-                && handle.state::<Secrets>().get(ProviderKind::Claude.key_account()).is_empty()
-            {
-                app::windows::open_settings(&handle); // first run: ask for the API key
+            if !handle_cli(&handle, &args, false) && settings.provider.kind == ProviderKind::Claude {
+                // Off the main thread: the credential store may show an access prompt.
+                let handle = handle.clone();
+                std::thread::spawn(move || {
+                    if handle.state::<Secrets>().get(ProviderKind::Claude.key_account()).is_empty() {
+                        app::windows::open_settings(&handle); // first run: ask for the API key
+                    }
+                });
             }
             Ok(())
         })

@@ -10,7 +10,17 @@ export default defineConfig(() => ({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "./src"),
+      "@": path.resolve(import.meta.dirname, "./src"),
+    },
+  },
+
+  // One HTML entry per window.
+  build: {
+    rollupOptions: {
+      input: {
+        popup: path.resolve(import.meta.dirname, "popup.html"),
+        settings: path.resolve(import.meta.dirname, "settings.html"),
+      },
     },
   },
 
