@@ -13,6 +13,8 @@ use futures_util::{Stream, StreamExt};
 use serde::{Deserialize, Serialize};
 
 pub use claude::ClaudeProvider;
+/// Re-exported so apps share the same HTTP client type.
+pub use reqwest;
 pub use error::{LlmError, http_error};
 pub use openai::OpenAICompatibleProvider;
 use sse::{SseEvent, SseLineParser};
@@ -132,6 +134,7 @@ pub enum StreamOutput {
 }
 
 /// Sends `request` and turns the SSE response into text chunks using `parse`.
+#[allow(clippy::collapsible_if)] // the try_stream! body is parsed as edition 2021: no let-chains
 pub(crate) fn stream_sse(
     client: reqwest::Client,
     request: Result<HttpRequest, LlmError>,
@@ -179,7 +182,6 @@ pub(crate) fn stream_sse(
         if !finished && !buffer.is_empty() {
             // Last line without a trailing newline.
             let line = String::from_utf8_lossy(&buffer).into_owned();
-            // (no let-chains: the try_stream! macro body is parsed as edition 2021)
             if let Some(event) = parser.feed(&line) {
                 if let StreamOutput::Text(text) = parse(&event)? {
                     yield text;

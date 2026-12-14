@@ -1,19 +1,90 @@
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
+mod app;
+mod features;
+
+use tauri::{AppHandle, Manager, RunEvent};
+
+use app::settings::{ProviderKind, SettingsState};
+use app::{Http, jobs::Jobs, secrets::Secrets, shortcuts::ShortcutsState};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Must be first: a second launch forwards its arguments here and exits.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            handle_cli(app, &args, true);
+        }))
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {}))
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .manage(SettingsState::default())
+        .manage(Secrets::default())
+        .manage(Jobs::default())
+        .manage(ShortcutsState::default())
+        .manage(Http(qtranslate_core::llm::http_client()))
+        .invoke_handler(tauri::generate_handler![
+            app::commands::app_catalog,
+            app::commands::app_platform,
+            app::commands::app_get_settings,
+            app::commands::app_update_settings,
+            app::commands::app_get_api_key,
+            app::commands::app_set_api_key,
+            app::commands::app_test_connection,
+            app::commands::app_open_settings,
+            app::commands::app_open_accessibility_settings,
+            app::commands::shortcuts_status,
+            app::commands::shortcuts_suspend,
+            features::selection::commands::selection_state,
+            features::selection::commands::selection_translate,
+            features::selection::commands::selection_close,
+            features::selection::commands::selection_resize,
+            features::selection::commands::selection_trigger,
+        ])
+        .setup(|app| {
+            // Menu bar only, no Dock icon.
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            let handle = app.handle().clone();
+            let settings = app::settings::load(&handle);
+            for feature in features::all() {
+                feature.setup(&handle)?;
+            }
+            app::tray::create(&handle)?;
+            app::shortcuts::register_all(&handle);
+
+            if !app::accessibility_trusted() {
+                app::request_accessibility();
+            }
+            let args: Vec<String> = std::env::args().collect();
+            if !handle_cli(&handle, &args, false)
+                && settings.provider.kind == ProviderKind::Claude
+                && handle.state::<Secrets>().get(ProviderKind::Claude.key_account()).is_empty()
+            {
+                app::windows::open_settings(&handle); // first run: ask for the API key
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building qTranslate")
+        .run(|app, event| match event {
+            // Closing every window must not quit a tray app.
+            RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => app::windows::open_settings(app),
+            _ => {
+                let _ = app;
+            }
+        });
+}
+
+/// Feature flags (`--translate`, `--preview-popup`…). A plain second launch opens Settings,
+/// since a tray app has no other window to bring forward.
+fn handle_cli(app: &AppHandle, args: &[String], from_second_instance: bool) -> bool {
+    let handled = features::all().iter().any(|feature| feature.on_cli(app, args));
+    if !handled && from_second_instance {
+        app::windows::open_settings(app);
+    }
+    handled
 }
