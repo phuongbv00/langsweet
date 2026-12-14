@@ -92,9 +92,9 @@ export function Popup() {
   const sourceLabel = translation.sourceLabel || session?.source?.displayName || "Auto-detect"
 
   return (
-    <WindowFrame ref={rootRef} tabIndex={-1} radius={18}>
+    <WindowFrame ref={rootRef} tabIndex={-1}>
       {/* Header: direction picker + close. Dragging the empty area moves the window. */}
-      <div data-tauri-drag-region className="flex items-center gap-3 px-[18px] pt-3.5 pb-1">
+      <div data-tauri-drag-region className="flex items-center gap-3 px-5 pt-3.5 pb-1">
         <DropdownMenu>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -102,7 +102,7 @@ export function Popup() {
                 <Button
                   variant="secondary"
                   size="sm"
-                  className="rounded-full px-3 font-semibold"
+                  className="font-medium"
                   disabled={!session || !!session.error}
                 >
                   <span className="text-muted-foreground">{sourceLabel}</span>
@@ -133,7 +133,7 @@ export function Popup() {
 
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => selection.close()}>
+            <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Close" onClick={() => selection.close()}>
               <X />
             </Button>
           </TooltipTrigger>
@@ -142,7 +142,7 @@ export function Popup() {
       </div>
 
       {/* Translation / loading / error */}
-      <div className="flex flex-col gap-3 px-[18px] py-3">
+      <div className="flex flex-col gap-3 px-5 py-3">
         {text && <TranslationText markdown={text} />}
         {!text && loading && (
           <div className="flex h-6 items-center gap-2 text-sm text-muted-foreground">
@@ -157,7 +157,7 @@ export function Popup() {
               {(translation.needsSettings || session?.needsAccessibility) && (
                 <Button
                   size="sm"
-                  variant="outline"
+                  variant="secondary"
                   className="mt-2"
                   onClick={() => {
                     if (session?.needsAccessibility) {
@@ -177,11 +177,11 @@ export function Popup() {
       </div>
 
       {/* Footer: provider + copy */}
-      <div data-tauri-drag-region className="flex items-center gap-2.5 px-[18px] pt-0.5 pb-4">
+      <div data-tauri-drag-region className="flex items-center gap-2.5 px-5 pt-0.5 pb-4">
         {loading && text && <Spinner className="size-3 text-muted-foreground" />}
-        <span className="truncate text-xs text-muted-foreground/80">{translation.providerName}</span>
+        <span className="truncate text-xs text-muted-foreground">{translation.providerName}</span>
         <div data-tauri-drag-region className="h-8 flex-1" />
-        <Button variant="secondary" className="rounded-full px-3.5" disabled={!text} onClick={copy}>
+        <Button variant="secondary" disabled={!text} onClick={copy}>
           {copied ? <Check /> : <Copy />}
           {copied ? "Copied" : "Copy"}
         </Button>
