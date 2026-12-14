@@ -49,15 +49,34 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-latest
-            args: --target universal-apple-darwin
-            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
-          - platform: windows-latest
+          # macOS: both built on the Apple Silicon runner (x86_64 is cross-compiled).
+          - name: macos-arm64
+            platform: macos-latest
+            rust-target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin
+          - name: macos-x64
+            platform: macos-latest
+            rust-target: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin
+          # Windows: ARM64 is cross-compiled; WiX (.msi) has no ARM64 support, so NSIS only.
+          - name: windows-x64
+            platform: windows-latest
+            rust-target: x86_64-pc-windows-msvc
             args: ""
-            rust-targets: ""
-          - platform: ubuntu-22.04
+          - name: windows-arm64
+            platform: windows-latest
+            rust-target: aarch64-pc-windows-msvc
+            args: --target aarch64-pc-windows-msvc --bundles nsis
+          # Linux: native runners for each architecture (AppImage can't cross-build).
+          - name: linux-x64
+            platform: ubuntu-22.04
+            rust-target: x86_64-unknown-linux-gnu
             args: ""
-            rust-targets: ""
+          - name: linux-arm64
+            platform: ubuntu-22.04-arm
+            rust-target: aarch64-unknown-linux-gnu
+            args: ""
+    name: build (${{ matrix.name }})
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -68,10 +87,11 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.rust-targets }}
+          targets: ${{ matrix.rust-target }}
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: desktop -> target
+          key: ${{ matrix.name }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
