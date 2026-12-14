@@ -62,7 +62,7 @@ export function Settings() {
             className="flex h-9 items-center justify-between rounded-lg px-3 text-sm text-muted-foreground hover:bg-accent/60 hover:text-foreground"
           >
             <span>
-              qTranslate <span className="tabular-nums">{platform.version}</span>
+              qTranslate <span className="tabular-nums">v{platform.version}</span>
             </span>
             <ArrowUpRight className="size-4" />
           </button>
