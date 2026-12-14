@@ -16,6 +16,7 @@ mod windows;
 #[derive(Debug, PartialEq, Eq)]
 pub enum ReadError {
     /// macOS: qTranslate is not allowed to control the computer (Accessibility).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     AccessibilityDenied,
 }
 

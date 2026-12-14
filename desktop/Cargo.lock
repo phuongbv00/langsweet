@@ -3225,7 +3225,6 @@ dependencies = [
  "tauri-plugin-store",
  "thiserror 2.0.21",
  "tokio",
- "window-vibrancy",
  "windows-sys 0.61.2",
 ]
 

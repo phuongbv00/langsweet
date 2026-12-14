@@ -93,7 +93,6 @@ export type TranslationView = {
 export type PopupState = {
   session: SelectionSession | null
   translation: TranslationView
-  nativeBackdrop: boolean
 }
 
 export const selection = {

@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { WindowFrame } from "@/components/WindowFrame"
 import { app, type Language, type PopupState, selection } from "@/lib/ipc"
 import { renderMarkdown } from "@/lib/markdown"
 import { isMac } from "@/lib/theme"
@@ -54,6 +55,12 @@ export function Popup() {
 
   const translation = state?.translation
   const session = state?.session
+
+  // Each new session starts with focus on the popup itself, not a button: a focused
+  // trigger would show its tooltip as soon as the window appears.
+  useEffect(() => {
+    rootRef.current?.focus({ preventScroll: true })
+  }, [session?.id])
   const text = translation?.text.trim() ?? ""
 
   const copy = async () => {
@@ -85,13 +92,7 @@ export function Popup() {
   const sourceLabel = translation.sourceLabel || session?.source?.displayName || "Auto-detect"
 
   return (
-    <div
-      ref={rootRef}
-      className={cn(
-        "flex w-full flex-col text-foreground",
-        state.nativeBackdrop ? "bg-transparent" : "rounded-[22px] border bg-background/95 shadow-lg",
-      )}
-    >
+    <WindowFrame ref={rootRef} tabIndex={-1} radius={18}>
       {/* Header: direction picker + close. Dragging the empty area moves the window. */}
       <div data-tauri-drag-region className="flex items-center gap-3 px-[18px] pt-3.5 pb-1">
         <DropdownMenu>
@@ -112,7 +113,7 @@ export function Popup() {
             </TooltipTrigger>
             <TooltipContent>Choose the target language for this translation</TooltipContent>
           </Tooltip>
-          <DropdownMenuContent align="start" className="max-h-80">
+          <DropdownMenuContent align="start" className="max-h-80" onCloseAutoFocus={(e) => e.preventDefault()}>
             <DropdownMenuRadioGroup
               value={translation.targetOverride ?? AUTO}
               onValueChange={(value) => selection.translate(value === AUTO ? null : value)}
@@ -185,7 +186,7 @@ export function Popup() {
           {copied ? "Copied" : "Copy"}
         </Button>
       </div>
-    </div>
+    </WindowFrame>
   )
 }
 

@@ -7,6 +7,11 @@ use tauri::{
 
 pub const SETTINGS_LABEL: &str = "settings";
 
+/// Transparent margin (logical px) around the panel each frameless window paints itself,
+/// so the page can draw the same rounded corners and shadow on every OS.
+/// Keep in sync with `FRAME_INSET` in src/components/WindowFrame.tsx.
+pub const FRAME_INSET: f64 = 12.0;
+
 pub fn open_settings(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
         let _ = window.unminimize();
@@ -14,9 +19,13 @@ pub fn open_settings(app: &AppHandle) {
         let _ = window.set_focus();
         return;
     }
+    // Frameless: the page draws its own title bar, so it looks the same on every OS.
     let result = WebviewWindowBuilder::new(app, SETTINGS_LABEL, WebviewUrl::App("settings.html".into()))
         .title("qTranslate Settings")
-        .inner_size(620.0, 580.0)
+        .inner_size(640.0 + 2.0 * FRAME_INSET, 600.0 + 2.0 * FRAME_INSET)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
         .resizable(false)
         .maximizable(false)
         .minimizable(false)
@@ -31,63 +40,32 @@ pub fn open_settings(app: &AppHandle) {
     }
 }
 
-/// Whether the OS draws the overlay background (glass / vibrancy / Mica); otherwise the
-/// page has to paint an opaque-ish one itself.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct NativeBackdrop(pub bool);
-
 pub struct OverlayOptions<'a> {
     pub label: &'a str,
     pub page: &'a str,
+    /// Size of the visible panel; the window adds `FRAME_INSET` on each side.
     pub width: f64,
     pub height: f64,
-    pub corner_radius: f64,
 }
 
-/// A hidden, frameless, transparent, always-on-top window with a native backdrop.
-/// Must be called on the main thread (the macOS effects require it).
-pub fn create_overlay(app: &AppHandle, options: OverlayOptions) -> tauri::Result<(WebviewWindow, NativeBackdrop)> {
-    let window = WebviewWindowBuilder::new(app, options.label, WebviewUrl::App(options.page.into()))
+/// A hidden, frameless, transparent, always-on-top window. The page paints the panel
+/// (background, corners, shadow) itself, identically on every OS.
+pub fn create_overlay(app: &AppHandle, options: OverlayOptions) -> tauri::Result<WebviewWindow> {
+    WebviewWindowBuilder::new(app, options.label, WebviewUrl::App(options.page.into()))
         .title("qTranslate")
-        .inner_size(options.width, options.height)
+        .inner_size(options.width + 2.0 * FRAME_INSET, options.height + 2.0 * FRAME_INSET)
         .decorations(false)
         .transparent(true)
+        .shadow(false)
         .always_on_top(true)
         .skip_taskbar(true)
         .resizable(false)
         .maximizable(false)
         .minimizable(false)
         .visible_on_all_workspaces(true)
-        .shadow(true)
         .visible(false)
         .focused(false)
-        .build()?;
-    let backdrop = apply_backdrop(&window, options.corner_radius);
-    Ok((window, NativeBackdrop(backdrop)))
-}
-
-#[allow(unused_variables)]
-fn apply_backdrop(window: &WebviewWindow, radius: f64) -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        use window_vibrancy::{
-            LiquidGlassOptions, NSVisualEffectMaterial, NSVisualEffectState, apply_liquid_glass, apply_vibrancy,
-        };
-        // Liquid Glass on macOS 26+, the popover material before that.
-        if apply_liquid_glass(window, LiquidGlassOptions::default().radius(radius)).is_ok() {
-            return true;
-        }
-        apply_vibrancy(window, NSVisualEffectMaterial::Popover, Some(NSVisualEffectState::Active), Some(radius)).is_ok()
-    }
-    #[cfg(target_os = "windows")]
-    {
-        use window_vibrancy::{apply_acrylic, apply_mica};
-        apply_mica(window, None).is_ok() || apply_acrylic(window, Some((32, 32, 32, 96))).is_ok()
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    {
-        false
-    }
+        .build()
 }
 
 /// Moves `top_left` so a window of `size` stays inside the work area of the monitor under

@@ -5,28 +5,27 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WindowEvent};
 
 use super::SelectionState;
-use crate::app::windows::{self, OverlayOptions};
+use crate::app::windows::{self, FRAME_INSET, OverlayOptions};
 
 pub const LABEL: &str = "popup";
-const WIDTH: f64 = 560.0;
-const CORNER_RADIUS: f64 = 22.0;
+/// Width of the visible panel; the window adds `FRAME_INSET` on each side.
+const PANEL_WIDTH: f64 = 560.0;
+const WIDTH: f64 = PANEL_WIDTH + 2.0 * FRAME_INSET;
 /// Visible panel stays this far (logical px) from the screen edges.
 const SCREEN_MARGIN: f64 = 8.0;
+/// The window's edge may come this close: its transparent inset is not visible.
+const WINDOW_MARGIN: f64 = SCREEN_MARGIN - FRAME_INSET;
 
 #[derive(Debug, Default)]
 pub struct PopupPlacement {
     /// Top-left corner the popup stays pinned to while its content grows.
     anchor: PhysicalPosition<i32>,
     shown_at: Option<Instant>,
-    pub native_backdrop: bool,
 }
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    let (window, backdrop) = windows::create_overlay(
-        app,
-        OverlayOptions { label: LABEL, page: "popup.html", width: WIDTH, height: 160.0, corner_radius: CORNER_RADIUS },
-    )?;
-    app.state::<SelectionState>().popup.lock().unwrap().native_backdrop = backdrop.0;
+    let window =
+        windows::create_overlay(app, OverlayOptions { label: LABEL, page: "popup.html", width: PANEL_WIDTH, height: 160.0 })?;
 
     let handle = app.clone();
     window.on_window_event(move |event| match event {
@@ -54,10 +53,14 @@ pub fn show(app: &AppHandle, cursor: Option<PhysicalPosition<i32>>) {
     let size = window.outer_size().unwrap_or(PhysicalSize::new((WIDTH * scale) as u32, (160.0 * scale) as u32));
 
     let wanted = match cursor {
-        Some(c) => PhysicalPosition::new(c.x - (16.0 * scale) as i32, c.y - (14.0 * scale) as i32),
+        // The panel's top-left lands just above-left of the pointer.
+        Some(c) => PhysicalPosition::new(
+            c.x - ((16.0 + FRAME_INSET) * scale) as i32,
+            c.y - ((14.0 + FRAME_INSET) * scale) as i32,
+        ),
         None => default_position(app, size),
     };
-    let position = windows::clamp_to_work_area(app, wanted, size, SCREEN_MARGIN);
+    let position = windows::clamp_to_work_area(app, wanted, size, WINDOW_MARGIN);
     let _ = window.set_position(position);
     {
         let state = app.state::<SelectionState>();
@@ -98,7 +101,7 @@ pub fn resize(app: &AppHandle, height: f64) {
 
     let state = app.state::<SelectionState>();
     let mut placement = state.popup.lock().unwrap();
-    let position = windows::clamp_to_work_area(app, placement.anchor, size, SCREEN_MARGIN);
+    let position = windows::clamp_to_work_area(app, placement.anchor, size, WINDOW_MARGIN);
     if position != placement.anchor {
         placement.anchor = position;
     }

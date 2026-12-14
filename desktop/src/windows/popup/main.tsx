@@ -7,7 +7,7 @@ import "@/index.css"
 import { Popup } from "./Popup"
 
 followSystemTheme()
-document.documentElement.classList.add("overlay-window")
+document.documentElement.classList.add("frameless-window")
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
