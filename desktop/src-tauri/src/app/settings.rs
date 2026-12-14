@@ -42,12 +42,23 @@ impl Default for Settings {
 pub struct GeneralSettings {
     /// Language id text is translated into (text already in it goes to English / Vietnamese).
     pub primary_language: String,
+    /// Window appearance; `System` follows the OS light/dark setting.
+    pub theme: Theme,
 }
 
 impl Default for GeneralSettings {
     fn default() -> Self {
-        Self { primary_language: Language::vietnamese().id }
+        Self { primary_language: Language::vietnamese().id, theme: Theme::System }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
 }
 
 impl GeneralSettings {
@@ -179,6 +190,7 @@ mod tests {
     fn defaults() {
         let settings = Settings::default();
         assert_eq!(settings.general.primary_language, "vi");
+        assert_eq!(settings.general.theme, Theme::System);
         assert_eq!(settings.provider.kind, ProviderKind::Claude);
         assert_eq!(settings.provider.claude_model, "claude-haiku-5-5");
         assert_eq!(settings.features.selection.hotkey, "Alt+KeyT");
@@ -207,6 +219,8 @@ mod tests {
         assert_eq!(value["provider"]["openAIBaseURL"], "https://api.openai.com/v1");
         assert_eq!(value["provider"]["claudeModel"], "claude-haiku-5-5");
         assert_eq!(value["features"]["selection"]["hotkey"], "Alt+KeyT");
+        assert_eq!(value["general"]["theme"], "system");
+        assert_eq!(parse(json!({ "general": { "theme": "dark" } })).general.theme, Theme::Dark);
     }
 
     #[test]

@@ -8,9 +8,11 @@ export type Language = { id: string; promptName: string; displayName: string }
 
 export type ProviderKind = "claude" | "openAICompatible"
 
+export type ThemePreference = "system" | "light" | "dark"
+
 export type Settings = {
   version: number
-  general: { primaryLanguage: string }
+  general: { primaryLanguage: string; theme: ThemePreference }
   provider: {
     kind: ProviderKind
     claudeModel: string

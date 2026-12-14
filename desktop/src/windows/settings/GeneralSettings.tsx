@@ -5,7 +5,7 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import { app } from "@/lib/ipc"
+import { app, type ThemePreference } from "@/lib/ipc"
 import { useSettings } from "./context"
 import { Badge, Row, Section } from "./layout"
 
@@ -46,6 +46,24 @@ export function GeneralSettings() {
                   {language.displayName}
                 </SelectItem>
               ))}
+            </SelectContent>
+          </Select>
+        </Row>
+      </Section>
+
+      <Section title="Appearance">
+        <Row label="Theme" description="System follows your OS light or dark setting.">
+          <Select
+            value={settings.general.theme}
+            onValueChange={(theme) => update((s) => void (s.general.theme = theme as ThemePreference))}
+          >
+            <SelectTrigger className="w-48">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="system">System</SelectItem>
+              <SelectItem value="light">Light</SelectItem>
+              <SelectItem value="dark">Dark</SelectItem>
             </SelectContent>
           </Select>
         </Row>
