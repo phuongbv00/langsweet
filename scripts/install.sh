@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 scripts/build-app.sh
-pkill -f "qTranslate.app/Contents/MacOS/qTranslate" 2>/dev/null || true
+pkill -f "qTranslate.app/Contents/MacOS/" 2>/dev/null || true
 rm -rf /Applications/qTranslate.app
 cp -R build/qTranslate.app /Applications/
 open /Applications/qTranslate.app

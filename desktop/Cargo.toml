@@ -9,3 +9,8 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# Build scripts and proc macros: stripping their dylibs breaks them on recent macOS
+# ("mis-aligned LINKEDIT string pool"), so keep strip for the app binary only.
+[profile.release.build-override]
+strip = false
