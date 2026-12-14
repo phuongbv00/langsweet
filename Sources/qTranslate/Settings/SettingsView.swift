@@ -27,6 +27,11 @@ private struct GeneralSettingsView: View {
     @State private var axTrusted = AccessibilityPermission.isTrusted
     private let timer = Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
 
+    /// "0.1.0" from the bundle's Info.plist; "dev" when run outside an .app bundle.
+    static var versionString: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
+    }
+
     var body: some View {
         Form {
             Section {
@@ -67,6 +72,11 @@ private struct GeneralSettingsView: View {
                         }
                     }
                 }
+            }
+
+            Section {
+                LabeledContent("Version", value: Self.versionString)
+                Link("GitHub repository", destination: URL(string: "https://github.com/phuongbv00/qtranslate")!)
             }
         }
         .formStyle(.grouped)

@@ -22,7 +22,7 @@ final class PopupPanel: NSPanel, NSWindowDelegate {
         isMovableByWindowBackground = true
         backgroundColor = .clear
         isOpaque = false
-        hasShadow = false // the glass/material view draws its own shadow; a window shadow shows square corners
+        hasShadow = false // the glass view draws its own shadow (see shadowInset); a window shadow shows square corners
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         isReleasedWhenClosed = false
         delegate = self
@@ -32,6 +32,12 @@ final class PopupPanel: NSPanel, NSWindowDelegate {
     override var canBecomeMain: Bool { false }
 
     static let cornerRadius: CGFloat = 22
+    /// Transparent margin around the glass so its shadow can fade out inside the
+    /// window instead of being clipped into square corners by the window bounds.
+    static let shadowInset: CGFloat = 28
+
+    /// Margin between the window frame and the visible panel (0 without glass).
+    private var inset: CGFloat = 0
 
     private var hosting: NSViewController?
     private var sizeObservation: NSKeyValueObservation?
@@ -54,21 +60,32 @@ final class PopupPanel: NSPanel, NSWindowDelegate {
             glass.style = .regular
             glass.cornerRadius = Self.cornerRadius
             glass.contentView = hosting.view
-            contentView = glass
+
+            inset = Self.shadowInset
+            let container = NSView(frame: NSRect(origin: .zero, size: paddedSize(hosting.view.fittingSize)))
+            container.wantsLayer = true
+            container.layer?.backgroundColor = NSColor.clear.cgColor
+            glass.frame = container.bounds.insetBy(dx: inset, dy: inset)
+            glass.autoresizingMask = [.width, .height]
+            container.addSubview(glass)
+            contentView = container
         } else {
+            inset = 0
             contentView = hosting.view
         }
 
-        let size = hosting.view.fittingSize
-        anchor = clampedAnchor(for: NSPoint(x: point.x - 16, y: point.y - 14), size: size)
+        let size = paddedSize(hosting.view.fittingSize)
+        anchor = clampedAnchor(for: NSPoint(x: point.x - 16 - inset, y: point.y - 14 + inset), size: size)
         setContentSize(size)
         setFrameTopLeftPoint(anchor)
 
         // Grow/shrink with the SwiftUI content (streamed text).
         sizeObservation = hosting.observe(\.preferredContentSize, options: [.new]) { [weak self] controller, _ in
-            let newSize = controller.preferredContentSize
+            let contentSize = controller.preferredContentSize
             DispatchQueue.main.async {
-                guard let self, newSize.width > 0, newSize.height > 0, self.frame.size != newSize else { return }
+                guard let self, contentSize.width > 0, contentSize.height > 0 else { return }
+                let newSize = self.paddedSize(contentSize)
+                guard self.frame.size != newSize else { return }
                 self.setContentSize(newSize)
             }
         }
@@ -107,10 +124,15 @@ final class PopupPanel: NSPanel, NSWindowDelegate {
         anchor = NSPoint(x: frame.minX, y: frame.maxY)
     }
 
+    private func paddedSize(_ size: NSSize) -> NSSize {
+        NSSize(width: size.width + inset * 2, height: size.height + inset * 2)
+    }
+
     private func clampedAnchor(for point: NSPoint, size: NSSize) -> NSPoint {
         let screen = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main
         guard let visible = screen?.visibleFrame else { return point }
-        let margin: CGFloat = 8
+        // Keep the visible panel 8pt from the screen edge; only its shadow may go past.
+        let margin: CGFloat = 8 - inset
         var x = point.x
         var top = point.y
         x = min(max(x, visible.minX + margin), visible.maxX - size.width - margin)
