@@ -4,6 +4,7 @@
 import type { LucideIcon } from "lucide-react"
 import type { ComponentType } from "react"
 
+import { screenshotSettings } from "./screenshot/settings"
 import { selectionSettings } from "./selection/settings"
 
 export type SettingsSection = {
@@ -13,4 +14,4 @@ export type SettingsSection = {
   Component: ComponentType
 }
 
-export const featureSettingsSections: SettingsSection[] = [selectionSettings]
+export const featureSettingsSections: SettingsSection[] = [selectionSettings, screenshotSettings]

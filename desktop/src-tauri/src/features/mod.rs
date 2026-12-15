@@ -6,6 +6,7 @@
 //! [`Feature`], a settings section in `app::settings::FeatureSettings`, its commands in
 //! `lib.rs`, and its windows in the frontend. Existing features stay untouched.
 
+pub mod screenshot;
 pub mod selection;
 
 use std::sync::Arc;
@@ -55,6 +56,6 @@ pub trait Feature: Send + Sync {
 
 pub fn all() -> &'static [Arc<dyn Feature>] {
     static FEATURES: std::sync::LazyLock<Vec<Arc<dyn Feature>>> =
-        std::sync::LazyLock::new(|| vec![Arc::new(selection::SelectionFeature)]);
+        std::sync::LazyLock::new(|| vec![Arc::new(selection::SelectionFeature), Arc::new(screenshot::ScreenshotFeature)]);
     &FEATURES
 }

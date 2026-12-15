@@ -1,0 +1,488 @@
+//! Feature "screenshot": pick a region of the screen → on-device OCR → one text-only request
+//! with numbered segments → a window showing the screenshot with each paragraph painted over
+//! by its translation, in the original layout.
+
+pub mod commands;
+mod capture;
+mod ocr;
+mod window;
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use futures_util::StreamExt;
+use qtranslate_core::screenshot::cache::TranslationCache;
+use qtranslate_core::screenshot::color::{BlockColors, Pixels, block_colors};
+use qtranslate_core::screenshot::{Block, Rect, layout, protocol, should_translate};
+use qtranslate_core::translate::{self, Language, PromptStyle, TranslateEvent, TranslateJob, TranslationTarget};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
+
+use super::{Feature, ShortcutSpec, TrayItem};
+use crate::app::jobs::Jobs;
+use crate::app::settings::{Settings, SettingsState};
+use crate::app::shortcuts::ShortcutStatus;
+use crate::app::{self, effective_target, target_label};
+use crate::features::selection::display_accelerator;
+
+pub const ID: &str = "screenshot";
+const TRANSLATE_ID: &str = "screenshot.translate";
+const VIEW_EVENT: &str = "screenshot://view";
+
+pub struct ScreenshotFeature;
+
+impl Feature for ScreenshotFeature {
+    fn id(&self) -> &'static str {
+        ID
+    }
+
+    fn setup(&self, app: &AppHandle) -> tauri::Result<()> {
+        app.manage(ScreenshotState::default());
+        if capture::supported() {
+            // Vision loads its models on first use (seconds, much more on the very first run):
+            // do it now, in the background, rather than on the first screenshot.
+            std::thread::spawn(ocr::warm_up);
+        }
+        window::create(app)
+    }
+
+    fn shortcuts(&self, settings: &Settings) -> Vec<ShortcutSpec> {
+        if !capture::supported() {
+            return Vec::new();
+        }
+        vec![ShortcutSpec {
+            id: TRANSLATE_ID,
+            label: "Translate screenshot",
+            accelerator: settings.features.screenshot.hotkey.clone(),
+            action: Arc::new(trigger),
+        }]
+    }
+
+    fn tray_items(&self, settings: &Settings, shortcuts: &[ShortcutStatus]) -> Vec<TrayItem> {
+        if !capture::supported() {
+            return Vec::new();
+        }
+        let mut items = vec![TrayItem {
+            id: TRANSLATE_ID.into(),
+            text: format!("Translate Screenshot ({})", display_accelerator(&settings.features.screenshot.hotkey)),
+            enabled: true,
+        }];
+        if shortcuts.iter().any(|s| s.id == TRANSLATE_ID && !s.registered) {
+            items.push(TrayItem {
+                id: "screenshot.shortcut-warning".into(),
+                text: "⚠︎ Shortcut is in use by another app".into(),
+                enabled: false,
+            });
+        }
+        items
+    }
+
+    fn on_tray(&self, app: &AppHandle, id: &str) {
+        if id == TRANSLATE_ID {
+            trigger(app);
+        }
+    }
+
+    fn on_cli(&self, app: &AppHandle, args: &[String]) -> bool {
+        if args.iter().any(|a| a == "--screenshot") {
+            trigger(app);
+            true
+        } else if let Some(path) = args.iter().position(|a| a == "--translate-image").and_then(|i| args.get(i + 1)) {
+            // Runs the whole flow on an existing PNG: handy to test OCR and layout.
+            match std::fs::read(path) {
+                Ok(png) => open_capture(app, png, None),
+                Err(error) => log::error!("--translate-image {path}: {error}"),
+            }
+            true
+        } else {
+            false
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Status {
+    #[default]
+    Idle,
+    /// Running OCR.
+    Recognizing,
+    /// Waiting for the first segment.
+    Loading,
+    Streaming,
+    Done,
+    Error,
+}
+
+/// One paragraph as the window paints it. Coordinates are in image pixels.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlockView {
+    pub rect: Rect,
+    pub line_height: f32,
+    pub line_count: usize,
+    pub source: String,
+    /// `None` while waiting; for skipped blocks, the source itself.
+    pub translation: Option<String>,
+    /// False for blocks kept as they are (numbers, URLs, already in the target language).
+    pub translate: bool,
+    /// "#rrggbb"
+    pub background: String,
+    pub foreground: String,
+    /// The original looks bold (dense strokes).
+    pub bold: bool,
+}
+
+/// Full state of the window; every update sends the whole thing (the image itself is
+/// fetched once per session with `screenshot_image`).
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenshotView {
+    pub session_id: u64,
+    pub status: Status,
+    pub image_width: u32,
+    pub image_height: u32,
+    pub blocks: Vec<BlockView>,
+    pub provider_name: String,
+    pub source_label: String,
+    pub target_label: String,
+    /// Language picked in the window; `None` = automatic.
+    pub target_override: Option<String>,
+    pub error: Option<String>,
+    pub needs_settings: bool,
+    pub needs_permission: bool,
+}
+
+/// What OCR found in the current screenshot.
+struct Capture {
+    png: Arc<Vec<u8>>,
+    source: Option<Language>,
+}
+
+#[derive(Default)]
+pub struct ScreenshotState {
+    next_id: AtomicU64,
+    /// `screencapture` is running: a second press of the shortcut is ignored.
+    capturing: AtomicBool,
+    capture: Mutex<Option<Capture>>,
+    view: Mutex<ScreenshotView>,
+    cache: Mutex<TranslationCache>,
+}
+
+impl ScreenshotState {
+    pub fn view(&self) -> ScreenshotView {
+        self.view.lock().unwrap().clone()
+    }
+
+    pub fn image(&self) -> Option<Arc<Vec<u8>>> {
+        self.capture.lock().unwrap().as_ref().map(|c| c.png.clone())
+    }
+
+    fn publish(&self, app: &AppHandle, view: ScreenshotView) {
+        *self.view.lock().unwrap() = view.clone();
+        let _ = app.emit_to(window::LABEL, VIEW_EVENT, view);
+    }
+
+    fn new_session(&self) -> u64 {
+        self.next_id.fetch_add(1, Ordering::SeqCst) + 1
+    }
+}
+
+/// Shortcut / tray / `--screenshot`: let the user pick a region, then translate it.
+pub fn trigger(app: &AppHandle) {
+    let state = app.state::<ScreenshotState>();
+    if state.capturing.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    window::hide(app); // keep the previous result out of the new screenshot
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let result = tauri::async_runtime::spawn_blocking(capture::capture_region).await;
+        app.state::<ScreenshotState>().capturing.store(false, Ordering::SeqCst);
+        // The pointer ends where the drag ended: the region's bottom-right corner.
+        let cursor = app.cursor_position().ok().map(|p| PhysicalPosition::new(p.x as i32, p.y as i32));
+        match result {
+            Ok(Ok(Some(png))) => open_capture(&app, png, cursor),
+            Ok(Ok(None)) => {} // cancelled
+            Ok(Err(error)) => show_error(&app, &error),
+            Err(error) => show_error(&app, &capture::CaptureError::Failed(error.to_string())),
+        }
+    });
+}
+
+fn show_error(app: &AppHandle, error: &capture::CaptureError) {
+    let state = app.state::<ScreenshotState>();
+    app.state::<Jobs>().cancel(ID);
+    *state.capture.lock().unwrap() = None;
+    let needs_permission = matches!(error, capture::CaptureError::PermissionDenied);
+    let message = if needs_permission {
+        "qTranslate needs Screen Recording access to read the screen. Enable qTranslate in System Settings → \
+Privacy & Security → Screen & System Audio Recording, then quit and reopen qTranslate."
+            .to_string()
+    } else {
+        error.to_string()
+    };
+    state.publish(
+        app,
+        ScreenshotView {
+            session_id: state.new_session(),
+            status: Status::Error,
+            error: Some(message),
+            needs_permission,
+            ..Default::default()
+        },
+    );
+    window::show(app, None, None);
+}
+
+/// Shows the screenshot right away, then runs OCR and starts the translation.
+fn open_capture(app: &AppHandle, png: Vec<u8>, cursor: Option<PhysicalPosition<i32>>) {
+    let state = app.state::<ScreenshotState>();
+    app.state::<Jobs>().cancel(ID);
+    let session_id = state.new_session();
+
+    let image = match image::load_from_memory_with_format(&png, image::ImageFormat::Png) {
+        Ok(image) => image.to_rgba8(),
+        Err(error) => {
+            show_error(app, &capture::CaptureError::Failed(format!("unreadable image: {error}")));
+            return;
+        }
+    };
+    let (width, height) = image.dimensions();
+    let png = Arc::new(png);
+    *state.capture.lock().unwrap() = Some(Capture { png: png.clone(), source: None });
+    state.publish(
+        app,
+        ScreenshotView {
+            session_id,
+            status: Status::Recognizing,
+            image_width: width,
+            image_height: height,
+            provider_name: app::current_provider(app).display_name(),
+            ..Default::default()
+        },
+    );
+    window::show(app, Some((width, height)), cursor);
+
+    let task_app = app.clone();
+    app.state::<Jobs>().spawn(ID, async move {
+        let app = task_app;
+        let recognized = tauri::async_runtime::spawn_blocking(move || {
+            let lines = ocr::recognize(&png, width, height)?;
+            let blocks = layout::group_lines(lines);
+            let pixels = Pixels { width, height, rgba: image.as_raw() };
+            Ok::<_, String>(
+                blocks
+                    .into_iter()
+                    .map(|block| {
+                        let colors = block_colors(&pixels, &block.rect, (block.line_height * 0.25).max(2.0));
+                        paint(block, &colors)
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .await;
+
+        let state = app.state::<ScreenshotState>();
+        let mut view = state.view();
+        if view.session_id != session_id {
+            return;
+        }
+        match recognized {
+            Ok(Ok(blocks)) if !blocks.is_empty() => {
+                let all_text: Vec<&str> = blocks.iter().map(|b| b.source.as_str()).collect();
+                let source = translate::detect(&all_text.join("\n"));
+                if let Some(capture) = state.capture.lock().unwrap().as_mut() {
+                    capture.source = source;
+                }
+                view.blocks = blocks;
+                *state.view.lock().unwrap() = view;
+                start_translation(&app, None);
+            }
+            Ok(Ok(_)) => {
+                view.status = Status::Error;
+                view.error = Some("No text found in the screenshot.".into());
+                state.publish(&app, view);
+            }
+            Ok(Err(error)) => {
+                view.status = Status::Error;
+                view.error = Some(format!("Could not read the text: {error}"));
+                state.publish(&app, view);
+            }
+            Err(error) => {
+                view.status = Status::Error;
+                view.error = Some(format!("Could not read the text: {error}"));
+                state.publish(&app, view);
+            }
+        }
+    });
+}
+
+/// Glyph pixels cover about 12–23% of a regular text box and 26–40% of a bold one.
+const BOLD_INK: f32 = 0.25;
+
+fn paint(block: Block, colors: &BlockColors) -> BlockView {
+    BlockView {
+        rect: block.rect,
+        line_height: block.line_height,
+        line_count: block.lines.len(),
+        source: block.text,
+        translation: None,
+        translate: true,
+        background: hex(colors.background),
+        foreground: hex(colors.foreground),
+        bold: colors.ink > BOLD_INK,
+    }
+}
+
+fn hex([r, g, b]: [u8; 3]) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+/// Cache key: the same text translates differently per target.
+fn target_key(target: &TranslationTarget) -> String {
+    match target {
+        TranslationTarget::Fixed { language } => language.id.clone(),
+        TranslationTarget::Auto { primary, secondary } => format!("auto:{}/{}", primary.id, secondary.id),
+    }
+}
+
+/// (Re)translates the blocks of the current screenshot, into `target_override` if given.
+/// Only distinct texts that are worth translating and not cached are sent.
+pub fn start_translation(app: &AppHandle, target_override: Option<String>) {
+    let state = app.state::<ScreenshotState>();
+    let source = match state.capture.lock().unwrap().as_ref() {
+        Some(capture) => capture.source.clone(),
+        None => return,
+    };
+    let mut view = state.view();
+    if view.blocks.is_empty() {
+        return;
+    }
+
+    let settings = app.state::<SettingsState>().get();
+    let target = effective_target(source.as_ref(), &settings, target_override.as_deref());
+    let fixed = match &target {
+        TranslationTarget::Fixed { language } => Some(language.clone()),
+        TranslationTarget::Auto { .. } => None,
+    };
+    let key = target_key(&target);
+    let provider = app::current_provider(app);
+
+    // Fill what needs no request; collect the rest, each distinct text once.
+    let mut pending: Vec<String> = Vec::new();
+    {
+        let cache = state.cache.lock().unwrap();
+        for block in &mut view.blocks {
+            block.translate = should_translate(&block.source, fixed.as_ref());
+            block.translation = if !block.translate {
+                Some(block.source.clone())
+            } else {
+                cache.get(&key, &block.source).cloned()
+            };
+            if block.translation.is_none() && !pending.contains(&block.source) {
+                pending.push(block.source.clone());
+            }
+        }
+    }
+
+    view.status = if pending.is_empty() { Status::Done } else { Status::Loading };
+    view.provider_name = provider.display_name();
+    view.source_label = source.as_ref().map(|l| l.display_name.clone()).unwrap_or_else(|| "Auto-detect".into());
+    view.target_label = target_label(&target);
+    view.target_override = target_override;
+    view.error = None;
+    view.needs_settings = false;
+    state.publish(app, view.clone());
+    if pending.is_empty() {
+        app.state::<Jobs>().cancel(ID);
+        return;
+    }
+
+    // Segment index → the blocks showing that text.
+    let mut targets: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (i, block) in view.blocks.iter().enumerate() {
+        if let Some(segment) = pending.iter().position(|text| *text == block.source)
+            && block.translation.is_none()
+        {
+            targets.entry(segment).or_default().push(i);
+        }
+    }
+
+    let texts: Vec<&str> = pending.iter().map(String::as_str).collect();
+    let mut job = TranslateJob::new(protocol::numbered(&texts), target, source);
+    job.style = PromptStyle::Screenshot;
+    drop(texts);
+
+    let task_app = app.clone();
+    app.state::<Jobs>().spawn(ID, async move {
+        let app = task_app;
+        let state = app.state::<ScreenshotState>();
+        let apply = |view: &mut ScreenshotView, answer: &str| {
+            for (segment, text) in protocol::parse(answer) {
+                for &i in targets.get(&segment).into_iter().flatten() {
+                    view.blocks[i].translation = Some(text.clone());
+                }
+            }
+        };
+
+        let mut answer = String::new();
+        let mut stream = translate::translate(provider, job);
+        let mut last_flush = Instant::now() - Duration::from_secs(1);
+        while let Some(event) = stream.next().await {
+            match event {
+                Ok(TranslateEvent::Delta(delta)) => {
+                    answer.push_str(&delta);
+                    view.status = Status::Streaming;
+                    if last_flush.elapsed() > Duration::from_millis(60) {
+                        apply(&mut view, &answer);
+                        state.publish(&app, view.clone());
+                        last_flush = Instant::now();
+                    }
+                }
+                Ok(TranslateEvent::Restart) => {
+                    answer.clear();
+                    for &i in targets.values().flatten() {
+                        view.blocks[i].translation = None;
+                    }
+                }
+                Err(error) => {
+                    apply(&mut view, &answer);
+                    view.status = Status::Error;
+                    view.needs_settings = error.needs_settings() || app::missing_claude_key(&app);
+                    view.error = Some(error.to_string());
+                    state.publish(&app, view);
+                    return;
+                }
+            }
+        }
+
+        apply(&mut view, &answer);
+        let answered = protocol::parse(&answer);
+        {
+            let mut cache = state.cache.lock().unwrap();
+            for (segment, text) in &answered {
+                if let Some(source) = pending.get(*segment)
+                    && !text.is_empty()
+                {
+                    cache.insert(&key, source, text);
+                }
+            }
+        }
+        // A segment the model left out keeps its original text rather than a spinner.
+        for block in &mut view.blocks {
+            if block.translation.is_none() {
+                block.translation = Some(block.source.clone());
+            }
+        }
+        view.status = Status::Done;
+        state.publish(&app, view);
+    });
+}
+
+pub fn close(app: &AppHandle) {
+    app.state::<Jobs>().cancel(ID);
+    window::hide(app);
+}

@@ -33,6 +33,7 @@ log = "0.4.35"
 tokio = { version = "1.54.2", features = ["sync", "time"] }
 arboard = { version = "3.7.0", features = ["wayland-data-control"] }
 keyring = "4.2.0"
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 
 
@@ -48,7 +49,9 @@ core-graphics = "0.25"
 macos-accessibility-client = "0.0.2"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard", "NSPasteboardItem"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString", "NSData"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString", "NSData", "NSDictionary", "NSError", "NSGeometry"] }
+objc2-vision = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "VNRequest", "VNRecognizeTextRequest", "VNRequestHandler", "VNObservation", "VNTypes"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
 
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.61", features = ["Win32_UI_Input_KeyboardAndMouse"] }

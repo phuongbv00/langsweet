@@ -126,6 +126,7 @@ impl ProviderSettings {
 #[serde(rename_all = "camelCase", default)]
 pub struct FeatureSettings {
     pub selection: SelectionSettings,
+    pub screenshot: ScreenshotSettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -138,6 +139,19 @@ pub struct SelectionSettings {
 impl Default for SelectionSettings {
     fn default() -> Self {
         Self { hotkey: "Alt+KeyT".into() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ScreenshotSettings {
+    /// Global shortcut that starts a screenshot translation.
+    pub hotkey: String,
+}
+
+impl Default for ScreenshotSettings {
+    fn default() -> Self {
+        Self { hotkey: "Alt+KeyS".into() }
     }
 }
 
@@ -194,6 +208,7 @@ mod tests {
         assert_eq!(settings.provider.kind, ProviderKind::Claude);
         assert_eq!(settings.provider.claude_model, "claude-haiku-5-5");
         assert_eq!(settings.features.selection.hotkey, "Alt+KeyT");
+        assert_eq!(settings.features.screenshot.hotkey, "Alt+KeyS");
     }
 
     #[test]

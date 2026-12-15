@@ -5,6 +5,9 @@
 //!   features (e.g. live meeting translation) can reuse it with multi-turn context.
 //! - [`translate`]: languages, language detection, prompts and the [`translate::Translator`]
 //!   that turns a [`translate::TranslateJob`] into a stream of events.
+//! - [`screenshot`]: OCR lines → paragraphs, colours and the numbered-segment protocol used
+//!   to translate a screenshot with text-only requests.
 
 pub mod llm;
+pub mod screenshot;
 pub mod translate;

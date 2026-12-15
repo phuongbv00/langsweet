@@ -40,6 +40,13 @@ pub fn run() {
             features::selection::commands::selection_close,
             features::selection::commands::selection_resize,
             features::selection::commands::selection_trigger,
+            features::screenshot::commands::screenshot_state,
+            features::screenshot::commands::screenshot_image,
+            features::screenshot::commands::screenshot_translate,
+            features::screenshot::commands::screenshot_close,
+            features::screenshot::commands::screenshot_trigger,
+            features::screenshot::commands::screenshot_open_permission_settings,
+            features::screenshot::commands::screenshot_support,
         ])
         .setup(|app| {
             // Menu bar only, no Dock icon.
@@ -82,7 +89,7 @@ pub fn run() {
         });
 }
 
-/// Feature flags (`--translate`, `--preview-popup`…). A plain second launch opens Settings,
+/// Feature flags (`--translate`, `--preview-popup`, `--screenshot`…). A plain second launch opens Settings,
 /// since a tray app has no other window to bring forward.
 fn handle_cli(app: &AppHandle, args: &[String], from_second_instance: bool) -> bool {
     let handled = features::all().iter().any(|feature| feature.on_cli(app, args));

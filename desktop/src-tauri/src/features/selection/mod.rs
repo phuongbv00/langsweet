@@ -9,17 +9,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
-use qtranslate_core::translate::{
-    self, Language, TranslateEvent, TranslateJob, TranslationTarget, secondary_for, target_for,
-};
+use qtranslate_core::translate::{self, Language, TranslateEvent, TranslateJob};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
 
 use super::{Feature, ShortcutSpec, TrayItem};
 use crate::app::jobs::Jobs;
-use crate::app::settings::{ProviderKind, Settings, SettingsState};
+use crate::app::settings::{Settings, SettingsState};
 use crate::app::shortcuts::ShortcutStatus;
-use crate::app::{self, secrets::Secrets};
+use crate::app::{self, effective_target, target_label};
 
 pub const ID: &str = "selection";
 const TRANSLATE_ID: &str = "selection.translate";
@@ -222,23 +220,6 @@ fn open_session(
     }
 }
 
-fn effective_target(source: Option<&Language>, settings: &Settings, target_override: Option<&str>) -> TranslationTarget {
-    if let Some(language) = target_override.and_then(Language::with_id) {
-        return TranslationTarget::fixed(language);
-    }
-    let primary = settings.general.primary();
-    target_for(source, &primary, &secondary_for(&primary))
-}
-
-fn target_label(target: &TranslationTarget) -> String {
-    match target {
-        TranslationTarget::Fixed { language } => language.display_name.clone(),
-        TranslationTarget::Auto { primary, secondary } => {
-            format!("{} / {}", primary.display_name, secondary.display_name)
-        }
-    }
-}
-
 /// (Re)starts the translation of the current session, into `target_override` if given.
 pub fn start_translation(app: &AppHandle, target_override: Option<String>) {
     let state = app.state::<SelectionState>();
@@ -285,7 +266,7 @@ pub fn start_translation(app: &AppHandle, target_override: Option<String>) {
                 Ok(TranslateEvent::Restart) => view.text.clear(),
                 Err(error) => {
                     view.status = Status::Error;
-                    view.needs_settings = error.needs_settings() || missing_claude_key(&app);
+                    view.needs_settings = error.needs_settings() || app::missing_claude_key(&app);
                     view.error = Some(error.to_string());
                     state.publish(&app, view);
                     return;
@@ -295,11 +276,6 @@ pub fn start_translation(app: &AppHandle, target_override: Option<String>) {
         view.status = Status::Done;
         state.publish(&app, view);
     });
-}
-
-fn missing_claude_key(app: &AppHandle) -> bool {
-    let settings = app.state::<SettingsState>().get();
-    settings.provider.kind == ProviderKind::Claude && app.state::<Secrets>().get(ProviderKind::Claude.key_account()).is_empty()
 }
 
 pub fn close(app: &AppHandle) {
@@ -359,6 +335,7 @@ mod tests {
     fn default_hotkey_parses() {
         use tauri_plugin_global_shortcut::Shortcut;
         assert!(Settings::default().features.selection.hotkey.parse::<Shortcut>().is_ok());
+        assert!(Settings::default().features.screenshot.hotkey.parse::<Shortcut>().is_ok());
         assert!("Alt+Space".parse::<Shortcut>().is_ok());
     }
 

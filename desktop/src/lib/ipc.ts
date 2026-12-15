@@ -21,6 +21,7 @@ export type Settings = {
   }
   features: {
     selection: { hotkey: string }
+    screenshot: { hotkey: string }
   }
 }
 
@@ -106,4 +107,56 @@ export const selection = {
     listen<SelectionSession>("selection://session", (e) => handler(e.payload)),
   onTranslation: (handler: (view: TranslationView) => void): Promise<UnlistenFn> =>
     listen<TranslationView>("selection://translation", (e) => handler(e.payload)),
+}
+
+// ---- feature: screenshot ----
+
+export type Rect = { x: number; y: number; width: number; height: number }
+
+/** One paragraph painted over the screenshot. Coordinates are image pixels. */
+export type ScreenshotBlock = {
+  rect: Rect
+  lineHeight: number
+  lineCount: number
+  source: string
+  /** null while waiting for the model. */
+  translation: string | null
+  /** false for text kept as it is (numbers, URLs, already in the target language). */
+  translate: boolean
+  background: string
+  foreground: string
+  /** The original looks bold. */
+  bold: boolean
+}
+
+export type ScreenshotStatus = "idle" | "recognizing" | "loading" | "streaming" | "done" | "error"
+
+export type ScreenshotView = {
+  sessionId: number
+  status: ScreenshotStatus
+  imageWidth: number
+  imageHeight: number
+  blocks: ScreenshotBlock[]
+  providerName: string
+  sourceLabel: string
+  targetLabel: string
+  targetOverride: string | null
+  error: string | null
+  needsSettings: boolean
+  needsPermission: boolean
+}
+
+export type ScreenshotSupport = { supported: boolean; permissionGranted: boolean }
+
+export const screenshot = {
+  state: () => invoke<ScreenshotView>("screenshot_state"),
+  /** The current screenshot as PNG bytes. */
+  image: () => invoke<ArrayBuffer>("screenshot_image"),
+  translate: (target: string | null) => invoke<void>("screenshot_translate", { target }),
+  close: () => invoke<void>("screenshot_close"),
+  trigger: () => invoke<void>("screenshot_trigger"),
+  support: () => invoke<ScreenshotSupport>("screenshot_support"),
+  openPermissionSettings: () => invoke<void>("screenshot_open_permission_settings"),
+  onView: (handler: (view: ScreenshotView) => void): Promise<UnlistenFn> =>
+    listen<ScreenshotView>("screenshot://view", (e) => handler(e.payload)),
 }

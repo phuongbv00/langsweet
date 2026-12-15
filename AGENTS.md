@@ -32,9 +32,10 @@ There are three layers, and each one depends only on the layer below it:
 
 1. **`crates/qtranslate-core`** has no Tauri dependency and holds all the logic that is unit-tested (with `wiremock` for HTTP).
    - `llm/`: a generic streaming `ChatProvider` trait (`ChatRequest` → `TextStream`) with `ClaudeProvider` and `OpenAICompatibleProvider`, sharing one SSE parser (`stream_sse`, `sse.rs`). Request building is kept as plain data (`HttpRequest`), so request shapes can be tested without the network. It contains nothing translation-specific, so later features can reuse it with multi-turn context.
+   - `screenshot/`: OCR lines → paragraph blocks (`layout`), background/text colours and boldness sampled from the pixels (`color`), the `[n] text` request format and its streaming parser (`protocol`), and a translation cache. Only text is sent to the model, never the picture.
    - `translate/`: languages and on-device detection (`whatlang`), prompts, and `translate()`. That function streams `TranslateEvent::Delta`, and when the model answers in the source language it retries once, sending `TranslateEvent::Restart` first so the UI discards the text it already has.
 2. **`src-tauri/src/app/`** is the shell that every feature shares: settings (one JSON value in `settings.json` via tauri-plugin-store), `secrets` (API keys in the OS keychain via `keyring`, never in settings), tray, windows, global shortcuts, `Jobs` (background tasks keyed by feature, where starting a job aborts the previous job with the same key), and the `app_*` commands.
-3. **`src-tauri/src/features/`** holds one module per feature, each implementing the `Feature` trait (`setup`, `shortcuts`, `tray_items`, `on_tray`, `on_cli`). The shell only iterates over `features::all()`. Today the only feature is `selection`. A planned "live meeting translation" feature should plug in the same way, without changes to `selection`.
+3. **`src-tauri/src/features/`** holds one module per feature, each implementing the `Feature` trait (`setup`, `shortcuts`, `tray_items`, `on_tray`, `on_cli`). The shell only iterates over `features::all()`. Today there are two features, `selection` and `screenshot` (macOS only for now). A planned "live meeting translation" feature should plug in the same way, without changes to `selection`.
 
 ### Adding or changing a feature
 
@@ -53,6 +54,8 @@ A feature owns its commands, named with a prefix (`selection_*`), and its events
 ### Selection flow and per-OS code
 
 Shortcut, tray item or `--translate` → `selection::trigger` → `reader::read_selected_text()` (blocking, so it runs off the main thread) → language detection → a `Jobs` task streams `translate()` into `selection://translation` events → the popup window, which is created once at setup and reused.
+
+Screenshot flow: shortcut, tray item, `--screenshot` or `--translate-image <png>` → the native region picker (`screencapture -i`, needs Screen Recording) → Vision OCR (`ocr/macos.rs`) → blocks with colours → one `PromptStyle::Screenshot` request with the distinct, uncached segments → `screenshot://view` events → the `screenshot` window paints each translation over its paragraph. Capture and OCR on Windows/Linux are not implemented yet (`capture::supported()`).
 
 Selection reading differs per OS (`features/selection/reader/{macos,windows,linux}.rs`):
 - macOS: Accessibility `AXSelectedText`, falling back to ⌘C with the pasteboard restored.
