@@ -7,21 +7,30 @@ A desktop translator for **macOS, Windows and Linux**: **select text in any app 
 - Automatic language detection: foreign text → your language (Vietnamese by default), text already in your language → English. Change it in Settings, or pick a target language right in the popup.
 - Single words come with pronunciation, part of speech, meanings and examples.
 - Markdown in the translation is rendered; Copy keeps the raw Markdown.
+- Light, dark or follow-the-system theme (Settings → General → Appearance). The windows look the same on every OS.
 - API keys are stored in the OS credential store: macOS Keychain, Windows Credential Manager, or Secret Service (GNOME Keyring / KWallet) on Linux.
 
 Built with [Tauri 2](https://tauri.app), Rust, React and [shadcn/ui](https://ui.shadcn.com).
 
 ## Install
 
-Download the installer for your OS from the [Releases](https://github.com/phuongbv00/qtranslate/releases) page (`.dmg`, `.msi` / `-setup.exe`, `.AppImage` / `.deb`), or build from source below.
+Download the installer for your OS from the [Releases](https://github.com/phuongbv00/qtranslate/releases) page, or build from source below:
+
+| OS | Architectures | Files |
+|---|---|---|
+| macOS | Apple Silicon (arm64) | `.dmg` |
+| Windows | x64, ARM64 | `.msi` / `-setup.exe` (ARM64: `-setup.exe` only) |
+| Linux | x64, arm64 | `.AppImage` / `.deb` |
+
+Intel Macs are not built by CI; build from source on one.
 
 On first launch Settings opens → **Provider** tab → paste your API key → **Test connection**.
 
 ### macOS
-macOS 13+. macOS asks for **Accessibility** access: enable qTranslate in System Settings → Privacy & Security → Accessibility (needed to read the selected text). Liquid Glass styling on macOS 26+.
+macOS 13+. macOS asks for **Accessibility** access: enable qTranslate in System Settings → Privacy & Security → Accessibility (needed to read the selected text).
 
 ### Windows
-Windows 10/11. The popup uses Mica (Windows 11) or Acrylic (Windows 10). The shortcut copies the selection with Ctrl+C and restores your clipboard afterwards.
+Windows 10/11. The shortcut copies the selection with Ctrl+C and restores your clipboard afterwards.
 
 ### Linux
 qTranslate reads the PRIMARY selection, so there is no need to copy first. The `.deb` depends on `libxdo3`.
