@@ -320,6 +320,11 @@ fn open_capture(app: &AppHandle, png: Vec<u8>, cursor: Option<PhysicalPosition<i
     });
 }
 
+/// Characters per parallel request, and the most requests one screenshot sends. Each extra
+/// request repeats the system prompt (a few hundred tokens) but cuts the wait about evenly.
+const CHUNK_CHARS: usize = 400;
+const MAX_CHUNKS: usize = 4;
+
 /// Glyph pixels cover about 12–23% of a regular text box and 26–40% of a bold one.
 const BOLD_INK: f32 = 0.25;
 
@@ -411,65 +416,92 @@ pub fn start_translation(app: &AppHandle, target_override: Option<String>) {
         }
     }
 
+    // Several smaller requests in parallel: the wait is set by the longest answer.
     let texts: Vec<&str> = pending.iter().map(String::as_str).collect();
-    let mut job = TranslateJob::new(protocol::numbered(&texts), target, source);
-    job.style = PromptStyle::Screenshot;
+    let ranges = protocol::chunks(&texts, CHUNK_CHARS, MAX_CHUNKS);
+    let streams: Vec<_> = ranges
+        .iter()
+        .enumerate()
+        .map(|(chunk, range)| {
+            let mut job = TranslateJob::new(protocol::numbered(&texts[range.clone()]), target.clone(), source.clone());
+            job.style = PromptStyle::Screenshot;
+            translate::translate(provider.clone(), job).map(move |event| (chunk, event))
+        })
+        .collect();
     drop(texts);
 
     let task_app = app.clone();
     app.state::<Jobs>().spawn(ID, async move {
         let app = task_app;
         let state = app.state::<ScreenshotState>();
-        let apply = |view: &mut ScreenshotView, answer: &str| {
-            for (segment, text) in protocol::parse(answer) {
+        // Chunk answers → segment index (into `pending`) → text.
+        let segments = |answers: &[String]| {
+            answers
+                .iter()
+                .zip(&ranges)
+                .flat_map(|(answer, range)| {
+                    protocol::parse(answer)
+                        .into_iter()
+                        .map(|(i, text)| (range.start + i, text))
+                        .filter(|(segment, _)| range.contains(segment))
+                })
+                .collect::<Vec<_>>()
+        };
+        let apply = |view: &mut ScreenshotView, answers: &[String]| {
+            for (segment, text) in segments(answers) {
                 for &i in targets.get(&segment).into_iter().flatten() {
                     view.blocks[i].translation = Some(text.clone());
                 }
             }
         };
 
-        let mut answer = String::new();
-        let mut stream = translate::translate(provider, job);
+        let mut answers = vec![String::new(); ranges.len()];
+        let mut failure = None;
+        let mut events = futures_util::stream::select_all(streams);
         let mut last_flush = Instant::now() - Duration::from_secs(1);
-        while let Some(event) = stream.next().await {
+        while let Some((chunk, event)) = events.next().await {
             match event {
                 Ok(TranslateEvent::Delta(delta)) => {
-                    answer.push_str(&delta);
+                    answers[chunk].push_str(&delta);
                     view.status = Status::Streaming;
                     if last_flush.elapsed() > Duration::from_millis(60) {
-                        apply(&mut view, &answer);
+                        apply(&mut view, &answers);
                         state.publish(&app, view.clone());
                         last_flush = Instant::now();
                     }
                 }
                 Ok(TranslateEvent::Restart) => {
-                    answer.clear();
-                    for &i in targets.values().flatten() {
-                        view.blocks[i].translation = None;
+                    answers[chunk].clear();
+                    for segment in ranges[chunk].clone() {
+                        for &i in targets.get(&segment).into_iter().flatten() {
+                            view.blocks[i].translation = None;
+                        }
                     }
                 }
+                // The other chunks keep going: show what they bring, then the error.
                 Err(error) => {
-                    apply(&mut view, &answer);
-                    view.status = Status::Error;
-                    view.needs_settings = error.needs_settings() || app::missing_claude_key(&app);
-                    view.error = Some(error.to_string());
-                    state.publish(&app, view);
-                    return;
+                    failure.get_or_insert(error);
                 }
             }
         }
 
-        apply(&mut view, &answer);
-        let answered = protocol::parse(&answer);
+        apply(&mut view, &answers);
         {
             let mut cache = state.cache.lock().unwrap();
-            for (segment, text) in &answered {
-                if let Some(source) = pending.get(*segment)
+            for (segment, text) in segments(&answers) {
+                if let Some(source) = pending.get(segment)
                     && !text.is_empty()
                 {
-                    cache.insert(&key, source, text);
+                    cache.insert(&key, source, &text);
                 }
             }
+        }
+        if let Some(error) = failure {
+            view.status = Status::Error;
+            view.needs_settings = error.needs_settings() || app::missing_claude_key(&app);
+            view.error = Some(error.to_string());
+            state.publish(&app, view);
+            return;
         }
         // A segment the model left out keeps its original text rather than a spinner.
         for block in &mut view.blocks {

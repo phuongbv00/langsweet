@@ -3,6 +3,7 @@
 //! as soon as its line arrives.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 /// `["Sign in", "Forgot password?"]` → "[1] Sign in\n[2] Forgot password?" (1-based).
 pub fn numbered(texts: &[&str]) -> String {
@@ -12,6 +13,33 @@ pub fn numbered(texts: &[&str]) -> String {
         .map(|(i, text)| format!("[{}] {}", i + 1, text.split_whitespace().collect::<Vec<_>>().join(" ")))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Splits segments (in screen order) into at most `max_chunks` runs of neighbours, each of
+/// about `chunk_chars` characters or more, to send as parallel requests: the answer's
+/// length, not the request's, sets the wait, so a few smaller answers arrive much sooner.
+/// Short screens stay one request.
+pub fn chunks(texts: &[&str], chunk_chars: usize, max_chunks: usize) -> Vec<Range<usize>> {
+    let total: usize = texts.iter().map(|t| t.chars().count()).sum();
+    let count = total.div_ceil(chunk_chars.max(1)).clamp(1, max_chunks.max(1)).min(texts.len().max(1));
+    if texts.is_empty() {
+        return Vec::new();
+    }
+    let share = total.div_ceil(count);
+    let mut ranges = Vec::with_capacity(count);
+    let (mut start, mut size) = (0, 0);
+    for (i, text) in texts.iter().enumerate() {
+        size += text.chars().count();
+        let left = texts.len() - i - 1;
+        let chunks_left = count - ranges.len() - 1;
+        // Close the run once it has its share, keeping one segment for each run still to come.
+        if chunks_left > 0 && (size >= share || left == chunks_left) {
+            ranges.push(start..i + 1);
+            (start, size) = (i + 1, 0);
+        }
+    }
+    ranges.push(start..texts.len());
+    ranges
 }
 
 /// Parses a (possibly still streaming) answer into 0-based segment index → text.
@@ -55,6 +83,32 @@ fn is_partial_marker(line: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_screens_stay_one_chunk() {
+        assert_eq!(chunks(&["Sign in", "Cancel"], 500, 4), vec![0..2]);
+        assert!(chunks(&[], 500, 4).is_empty());
+    }
+
+    #[test]
+    fn long_screens_split_into_balanced_runs() {
+        let texts = vec!["x".repeat(100); 20]; // 2000 chars
+        let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+        assert_eq!(chunks(&refs, 500, 4), vec![0..5, 5..10, 10..15, 15..20]);
+        // Capped at max_chunks.
+        assert_eq!(chunks(&refs, 100, 3).len(), 3);
+    }
+
+    #[test]
+    fn every_segment_lands_in_exactly_one_chunk() {
+        let texts = ["a very long paragraph of text that goes on and on", "b", "c", "d", "e"];
+        let ranges = chunks(&texts, 10, 4);
+        assert_eq!(ranges.len(), 4);
+        assert_eq!(ranges.first().unwrap().start, 0);
+        assert_eq!(ranges.last().unwrap().end, texts.len());
+        assert!(ranges.windows(2).all(|w| w[0].end == w[1].start && !w[0].is_empty()));
+        assert!(!ranges.last().unwrap().is_empty());
+    }
 
     #[test]
     fn numbers_segments_on_single_lines() {
