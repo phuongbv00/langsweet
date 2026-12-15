@@ -1,6 +1,6 @@
 [package]
 name = "qtranslate"
-version = "0.2.0"
+version = "0.3.0"
 description = "Select text anywhere, press a shortcut, read the translation"
 authors = ["qTranslate"]
 license = "MIT"
