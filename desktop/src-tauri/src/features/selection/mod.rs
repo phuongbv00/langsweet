@@ -3,6 +3,7 @@
 pub mod commands;
 mod popup;
 mod reader;
+mod replace;
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,6 +13,7 @@ use futures_util::StreamExt;
 use qtranslate_core::translate::{self, Language, TranslateEvent, TranslateJob};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
+use tauri_plugin_clipboard_manager::ClipboardExt;
 
 use super::{Feature, ShortcutSpec, TrayItem};
 use crate::app::jobs::Jobs;
@@ -153,6 +155,8 @@ pub struct SelectionState {
     next_id: AtomicU64,
     session: Mutex<Option<Session>>,
     translation: Mutex<TranslationView>,
+    /// The app the current session's text was read from, for "Replace".
+    target: Mutex<replace::Target>,
     pub(crate) popup: Mutex<popup::PopupPlacement>,
 }
 
@@ -170,6 +174,8 @@ impl SelectionState {
 /// Hotkey / tray / `--translate`: read the selection, then open the popup.
 pub fn trigger(app: &AppHandle) {
     let cursor = app.cursor_position().ok().map(|p| PhysicalPosition::new(p.x as i32, p.y as i32));
+    // Before the popup takes focus.
+    *app.state::<SelectionState>().target.lock().unwrap() = replace::capture_target();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let read = tauri::async_runtime::spawn_blocking(reader::read_selected_text).await;
@@ -276,6 +282,31 @@ pub fn start_translation(app: &AppHandle, target_override: Option<String>) {
         view.status = Status::Done;
         state.publish(&app, view);
     });
+}
+
+/// Closes the popup and pastes the finished translation over the selection in the source app.
+pub async fn replace_selection(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<SelectionState>();
+    let (session, view) = state.snapshot();
+    let text = view.text.trim().to_string();
+    if session.is_none_or(|s| s.id != view.session_id) || view.status != Status::Done || text.is_empty() {
+        return Err("The translation is not finished yet.".into());
+    }
+    let target = *state.target.lock().unwrap();
+    close(app);
+    let pasted = {
+        let text = text.clone();
+        tauri::async_runtime::spawn_blocking(move || replace::replace(target, &text))
+            .await
+            .unwrap_or_else(|e| Err(format!("Could not replace the selection: {e}")))
+    };
+    pasted.map_err(|error| {
+        // Bring the popup back to say so, and leave the translation ready to paste by hand.
+        log::warn!("replace failed: {error}");
+        let copied = app.clipboard().write_text(text).is_ok();
+        popup::show_again(app);
+        if copied { format!("{error} The translation is on the clipboard.") } else { error }
+    })
 }
 
 pub fn close(app: &AppHandle) {

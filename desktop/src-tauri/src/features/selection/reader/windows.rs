@@ -10,7 +10,7 @@ pub fn read() -> Option<String> {
     super::read_via_copy(super::press_ctrl_c)
 }
 
-fn wait_for_modifiers_released(timeout: Duration) {
+pub(in crate::features::selection) fn wait_for_modifiers_released(timeout: Duration) {
     let step = Duration::from_millis(10);
     let mut waited = Duration::ZERO;
     while waited < timeout {

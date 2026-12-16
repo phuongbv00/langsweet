@@ -25,6 +25,12 @@ pub fn selection_translate(app: AppHandle, target: Option<String>) {
     super::start_translation(&app, target);
 }
 
+/// Closes the popup and pastes the translation over the selected text in the source app.
+#[tauri::command]
+pub async fn selection_replace(app: AppHandle) -> Result<(), String> {
+    super::replace_selection(&app).await
+}
+
 #[tauri::command]
 pub fn selection_close(app: AppHandle) {
     super::close(&app);

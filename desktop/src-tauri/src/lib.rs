@@ -38,6 +38,7 @@ pub fn run() {
             features::selection::commands::selection_state,
             features::selection::commands::selection_translate,
             features::selection::commands::selection_close,
+            features::selection::commands::selection_replace,
             features::selection::commands::selection_resize,
             features::selection::commands::selection_trigger,
             features::screenshot::commands::screenshot_state,

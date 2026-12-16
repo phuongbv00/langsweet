@@ -9,9 +9,9 @@
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
-mod macos;
+pub(super) mod macos;
 #[cfg(target_os = "windows")]
-mod windows;
+pub(super) mod windows;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ReadError {
@@ -39,8 +39,7 @@ fn read_via_copy(send_copy: impl FnOnce()) -> Option<String> {
     use std::time::Duration;
 
     let mut clipboard = arboard::Clipboard::new().ok()?;
-    let saved_text = clipboard.get_text().ok();
-    let saved_image = if saved_text.is_none() { clipboard.get_image().ok() } else { None };
+    let saved = SavedClipboard::take(&mut clipboard);
     let _ = clipboard.clear();
 
     send_copy();
@@ -56,29 +55,55 @@ fn read_via_copy(send_copy: impl FnOnce()) -> Option<String> {
         }
     }
 
-    let _ = match (saved_text, saved_image) {
-        (Some(previous), _) => clipboard.set_text(previous),
-        (None, Some(image)) => clipboard.set_image(image),
-        (None, None) => clipboard.clear(),
-    };
+    saved.restore(&mut clipboard);
     text
+}
+
+/// What the clipboard held before we borrowed it (text, else an image).
+#[cfg(not(target_os = "macos"))]
+pub(super) struct SavedClipboard {
+    text: Option<String>,
+    image: Option<arboard::ImageData<'static>>,
+}
+
+#[cfg(not(target_os = "macos"))]
+impl SavedClipboard {
+    pub(super) fn take(clipboard: &mut arboard::Clipboard) -> Self {
+        let text = clipboard.get_text().ok();
+        let image = if text.is_none() { clipboard.get_image().ok() } else { None };
+        Self { text, image }
+    }
+
+    pub(super) fn restore(self, clipboard: &mut arboard::Clipboard) {
+        let _ = match (self.text, self.image) {
+            (Some(previous), _) => clipboard.set_text(previous),
+            (None, Some(image)) => clipboard.set_image(image),
+            (None, None) => clipboard.clear(),
+        };
+    }
 }
 
 /// Presses Ctrl+C with enigo.
 #[cfg(not(target_os = "macos"))]
 fn press_ctrl_c() {
+    press_ctrl('c');
+}
+
+/// Presses Ctrl + a letter key with enigo.
+#[cfg(not(target_os = "macos"))]
+pub(super) fn press_ctrl(letter: char) {
     use enigo::{Direction, Enigo, Key, Keyboard, Settings};
 
     #[cfg(target_os = "windows")]
-    let c = Key::C;
+    let key = if letter == 'v' { Key::V } else { Key::C };
     #[cfg(not(target_os = "windows"))]
-    let c = Key::Unicode('c');
+    let key = Key::Unicode(letter);
 
     let Ok(mut enigo) = Enigo::new(&Settings::default()) else {
         log::warn!("could not create a keyboard simulator");
         return;
     };
     let _ = enigo.key(Key::Control, Direction::Press);
-    let _ = enigo.key(c, Direction::Click);
+    let _ = enigo.key(key, Direction::Click);
     let _ = enigo.key(Key::Control, Direction::Release);
 }

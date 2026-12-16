@@ -1,6 +1,6 @@
 import { writeText } from "@tauri-apps/plugin-clipboard-manager"
 import { openUrl } from "@tauri-apps/plugin-opener"
-import { ArrowRight, Check, Copy, TriangleAlert, X } from "lucide-react"
+import { ArrowRight, Check, Copy, Replace, TriangleAlert, X } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -30,6 +30,7 @@ export function Popup() {
   const [state, setState] = useState<PopupState | null>(null)
   const [languages, setLanguages] = useState<Language[]>([])
   const [copied, setCopied] = useState(false)
+  const [replaceError, setReplaceError] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -62,6 +63,7 @@ export function Popup() {
     const unlisten = [
       selection.onSession((session) => {
         setCopied(false)
+        setReplaceError(null)
         setState((s) => (s ? { ...s, session } : s))
       }),
       selection.onTranslation((translation) =>
@@ -95,7 +97,19 @@ export function Popup() {
     setCopied(true)
   }
 
-  // Esc closes; ⌘C / Ctrl+C copies the raw Markdown unless some text is selected.
+  const canReplace = !!text && translation?.status === "done" && !session?.error
+  const replace = async () => {
+    if (!canReplace) return
+    setReplaceError(null)
+    try {
+      await selection.replace()
+    } catch (error) {
+      setReplaceError(String(error))
+    }
+  }
+
+  // Esc closes; ⌘C / Ctrl+C copies the raw Markdown unless some text is selected;
+  // ⌘↩ / Ctrl+Enter replaces the selection with the translation.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !document.querySelector("[data-state=open][role=menu]")) {
@@ -105,6 +119,9 @@ export function Popup() {
           event.preventDefault()
           copy()
         }
+      } else if ((isMac ? event.metaKey : event.ctrlKey) && event.key === "Enter") {
+        event.preventDefault()
+        replace()
       }
     }
     window.addEventListener("keydown", onKey)
@@ -113,7 +130,7 @@ export function Popup() {
 
   if (!state || !translation) return null
 
-  const error = session?.error ?? translation.error
+  const error = session?.error ?? translation.error ?? replaceError
   const loading = translation.status === "loading" || translation.status === "streaming"
   const sourceLabel = translation.sourceLabel || session?.source?.displayName || "Auto-detect"
 
@@ -206,11 +223,20 @@ export function Popup() {
         )}
       </div>
 
-      {/* Footer: provider + copy */}
+      {/* Footer: provider + replace + copy */}
       <div data-tauri-drag-region className="flex items-center gap-2.5 px-5 pt-0.5 pb-4">
         {loading && text && <Spinner className="size-3 text-muted-foreground" />}
         <span className="truncate text-xs text-muted-foreground">{translation.providerName}</span>
         <div data-tauri-drag-region className="h-8 flex-1" />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="secondary" disabled={!canReplace} onClick={replace}>
+              <Replace />
+              Replace
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Replace the selected text with the translation ({isMac ? "⌘↩" : "Ctrl+Enter"})</TooltipContent>
+        </Tooltip>
         <Button variant="secondary" disabled={!text} onClick={copy}>
           {copied ? <Check /> : <Copy />}
           {copied ? "Copied" : "Copy"}

@@ -71,7 +71,7 @@ fn read_via_copy() -> Option<String> {
     let saved = snapshot(&pasteboard);
     let before = pasteboard.changeCount();
 
-    post_command_c();
+    post_command_key(KEY_C);
 
     for _ in 0..40 {
         if pasteboard.changeCount() != before {
@@ -88,11 +88,14 @@ fn read_via_copy() -> Option<String> {
     text
 }
 
-fn post_command_c() {
-    const KEY_C: u16 = 8; // kVK_ANSI_C
+pub(in crate::features::selection) const KEY_C: u16 = 8; // kVK_ANSI_C
+pub(in crate::features::selection) const KEY_V: u16 = 9; // kVK_ANSI_V
+
+/// Presses ⌘ + `key` (a virtual key code) in the frontmost app.
+pub(in crate::features::selection) fn post_command_key(key: u16) {
     let Ok(source) = CGEventSource::new(CGEventSourceStateID::CombinedSessionState) else { return };
     for key_down in [true, false] {
-        if let Ok(event) = CGEvent::new_keyboard_event(source.clone(), KEY_C, key_down) {
+        if let Ok(event) = CGEvent::new_keyboard_event(source.clone(), key, key_down) {
             // Set the flags explicitly so a still-held hotkey modifier (e.g. ⌥) doesn't leak in.
             event.set_flags(CGEventFlags::CGEventFlagCommand);
             event.post(CGEventTapLocation::HID);
@@ -100,9 +103,9 @@ fn post_command_c() {
     }
 }
 
-type Snapshot = Vec<Vec<(Retained<NSString>, Retained<NSData>)>>;
+pub(in crate::features::selection) type Snapshot = Vec<Vec<(Retained<NSString>, Retained<NSData>)>>;
 
-fn snapshot(pasteboard: &NSPasteboard) -> Snapshot {
+pub(in crate::features::selection) fn snapshot(pasteboard: &NSPasteboard) -> Snapshot {
     let Some(items) = pasteboard.pasteboardItems() else { return Vec::new() };
     items
         .iter()
@@ -115,7 +118,7 @@ fn snapshot(pasteboard: &NSPasteboard) -> Snapshot {
         .collect()
 }
 
-fn restore(pasteboard: &NSPasteboard, snapshot: Snapshot) {
+pub(in crate::features::selection) fn restore(pasteboard: &NSPasteboard, snapshot: Snapshot) {
     pasteboard.clearContents();
     if snapshot.is_empty() {
         return;

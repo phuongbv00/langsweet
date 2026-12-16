@@ -72,6 +72,14 @@ pub fn show(app: &AppHandle, cursor: Option<PhysicalPosition<i32>>) {
     let _ = window.set_focus();
 }
 
+/// Shows the popup again where it was, e.g. to report an error after it was hidden.
+pub fn show_again(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(LABEL) else { return };
+    app.state::<SelectionState>().popup.lock().unwrap().shown_at = Some(Instant::now());
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
 fn default_position(app: &AppHandle, size: PhysicalSize<u32>) -> PhysicalPosition<i32> {
     let Some(monitor) = app.primary_monitor().ok().flatten() else { return PhysicalPosition::new(200, 200) };
     let area = monitor.work_area();

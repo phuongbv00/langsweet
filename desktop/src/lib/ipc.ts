@@ -102,6 +102,8 @@ export const selection = {
   state: () => invoke<PopupState>("selection_state"),
   translate: (target: string | null) => invoke<void>("selection_translate", { target }),
   close: () => invoke<void>("selection_close"),
+  /** Closes the popup and pastes the finished translation over the selected text. */
+  replace: () => invoke<void>("selection_replace"),
   resize: (height: number) => invoke<void>("selection_resize", { height }),
   onSession: (handler: (session: SelectionSession) => void): Promise<UnlistenFn> =>
     listen<SelectionSession>("selection://session", (e) => handler(e.payload)),
