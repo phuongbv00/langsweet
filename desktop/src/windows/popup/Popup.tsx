@@ -15,19 +15,46 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { WindowFrame } from "@/components/WindowFrame"
+import { FRAME_INSET, WindowFrame } from "@/components/WindowFrame"
 import { app, type Language, type PopupState, selection } from "@/lib/ipc"
 import { renderMarkdown } from "@/lib/markdown"
 import { isMac } from "@/lib/theme"
 import { cn } from "@/lib/utils"
 
 const AUTO = "auto"
+/** Tallest the language menu gets (`max-h-80`), in px. */
+const MENU_HEIGHT = 320
+const MENU_OFFSET = 4
 
 export function Popup() {
   const [state, setState] = useState<PopupState | null>(null)
   const [languages, setLanguages] = useState<Language[]>([])
   const [copied, setCopied] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuOpenRef = useRef(false)
+
+  // The window follows the content height, and grows while the language menu is open so
+  // the menu is not cut off at the window's bottom edge.
+  const fit = () => {
+    const root = rootRef.current
+    if (!root) return Promise.resolve()
+    let height = root.getBoundingClientRect().height
+    const trigger = triggerRef.current
+    if (menuOpenRef.current && trigger) {
+      height = Math.max(height, trigger.getBoundingClientRect().bottom + MENU_OFFSET + MENU_HEIGHT + FRAME_INSET)
+    }
+    return selection.resize(Math.ceil(height))
+  }
+
+  // Make the window tall enough before the menu opens, so it lays out below the trigger.
+  const onMenuOpenChange = async (open: boolean) => {
+    menuOpenRef.current = open
+    if (open) await fit().catch(() => {})
+    setMenuOpen(open)
+    if (!open) fit()
+  }
 
   useEffect(() => {
     selection.state().then(setState)
@@ -44,11 +71,10 @@ export function Popup() {
     return () => unlisten.forEach((p) => p.then((f) => f()))
   }, [])
 
-  // The window follows the content height.
   useLayoutEffect(() => {
     const root = rootRef.current
     if (!root) return
-    const observer = new ResizeObserver(() => selection.resize(Math.ceil(root.getBoundingClientRect().height)))
+    const observer = new ResizeObserver(() => fit())
     observer.observe(root)
     return () => observer.disconnect()
   }, [state === null])
@@ -95,10 +121,10 @@ export function Popup() {
     <WindowFrame ref={rootRef} tabIndex={-1}>
       {/* Header: direction picker + close. Dragging the empty area moves the window. */}
       <div data-tauri-drag-region className="flex items-center gap-3 px-5 pt-3.5 pb-1">
-        <DropdownMenu>
+        <DropdownMenu open={menuOpen} onOpenChange={onMenuOpenChange}>
           <Tooltip>
             <TooltipTrigger asChild>
-              <DropdownMenuTrigger asChild>
+              <DropdownMenuTrigger ref={triggerRef} asChild>
                 <Button
                   variant="secondary"
                   size="sm"
@@ -113,7 +139,11 @@ export function Popup() {
             </TooltipTrigger>
             <TooltipContent>Choose the target language for this translation</TooltipContent>
           </Tooltip>
-          <DropdownMenuContent align="start" className="max-h-80" onCloseAutoFocus={(e) => e.preventDefault()}>
+          <DropdownMenuContent
+            align="start"
+            sideOffset={MENU_OFFSET}
+            className="max-h-[min(20rem,var(--radix-dropdown-menu-content-available-height))] min-w-52"
+            onCloseAutoFocus={(e) => e.preventDefault()}>
             <DropdownMenuRadioGroup
               value={translation.targetOverride ?? AUTO}
               onValueChange={(value) => selection.translate(value === AUTO ? null : value)}
