@@ -1,19 +1,9 @@
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import {
-  ArrowRight,
-  Check,
-  Copy,
-  Crop,
-  Eye,
-  Image as ImageIcon,
-  List,
-  TriangleAlert,
-  X,
-} from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager"
+import { ArrowRight, Check, Copy, Crop, Eye, Image as ImageIcon, List, TriangleAlert, X } from "lucide-react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,74 +11,64 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Spinner } from "@/components/ui/spinner";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { WindowFrame } from "@/components/WindowFrame";
-import {
-  app,
-  type Language,
-  screenshot,
-  type ScreenshotBlock,
-  type ScreenshotView,
-} from "@/lib/ipc";
-import { isMac } from "@/lib/theme";
-import { cn } from "@/lib/utils";
+} from "@/components/ui/dropdown-menu"
+import { Spinner } from "@/components/ui/spinner"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { WindowFrame } from "@/components/WindowFrame"
+import { app, type Language, type Rect, screenshot, type ScreenshotBlock, type ScreenshotView } from "@/lib/ipc"
+import { isMac } from "@/lib/theme"
+import { cn } from "@/lib/utils"
 
-const AUTO = "auto";
+import { erase, erasePadding, restore } from "./erase"
+
+const AUTO = "auto"
 /** Keep in sync with `TOOLBAR_HEIGHT` in src-tauri/src/features/screenshot/window.rs. */
-const TOOLBAR_HEIGHT = 48;
+const TOOLBAR_HEIGHT = 48
 
-type Mode = "image" | "text";
+type Mode = "image" | "text"
 
 export function Screenshot() {
-  const [view, setView] = useState<ScreenshotView | null>(null);
-  const [languages, setLanguages] = useState<Language[]>([]);
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [mode, setMode] = useState<Mode>("image");
-  const [showOriginal, setShowOriginal] = useState(false);
-  const [holdingSpace, setHoldingSpace] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<ScreenshotView | null>(null)
+  const [languages, setLanguages] = useState<Language[]>([])
+  const [imageUrl, setImageUrl] = useState<string | null>(null)
+  const [mode, setMode] = useState<Mode>("image")
+  const [showOriginal, setShowOriginal] = useState(false)
+  const [holdingSpace, setHoldingSpace] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    screenshot.state().then(setView);
-    app.catalog().then((c) => setLanguages(c.languages));
-    const unlisten = screenshot.onView((next) =>
-      setView((v) => (!v || next.sessionId >= v.sessionId ? next : v)),
-    );
+    screenshot.state().then(setView)
+    app.catalog().then((c) => setLanguages(c.languages))
+    const unlisten = screenshot.onView((next) => setView((v) => (!v || next.sessionId >= v.sessionId ? next : v)))
     return () => {
-      unlisten.then((f) => f());
-    };
-  }, []);
+      unlisten.then((f) => f())
+    }
+  }, [])
 
   // A new session: fetch its picture once (the view events carry no image).
-  const sessionId = view?.sessionId;
-  const hasImage = (view?.imageWidth ?? 0) > 0;
+  const sessionId = view?.sessionId
+  const hasImage = (view?.imageWidth ?? 0) > 0
   useEffect(() => {
-    setCopied(false);
-    setShowOriginal(false);
-    rootRef.current?.focus({ preventScroll: true });
+    setCopied(false)
+    setShowOriginal(false)
+    rootRef.current?.focus({ preventScroll: true })
     if (!hasImage) {
-      setImageUrl(null);
-      return;
+      setImageUrl(null)
+      return
     }
-    let url: string | null = null;
-    let cancelled = false;
+    let url: string | null = null
+    let cancelled = false
     screenshot.image().then((bytes) => {
-      if (cancelled) return;
-      url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
-      setImageUrl(url);
-    });
+      if (cancelled) return
+      url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }))
+      setImageUrl(url)
+    })
     return () => {
-      cancelled = true;
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [sessionId, hasImage]);
+      cancelled = true
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [sessionId, hasImage])
 
   const translatedText = useMemo(
     () =>
@@ -97,103 +77,77 @@ export function Screenshot() {
         .join("\n")
         .trim(),
     [view],
-  );
+  )
 
   const copy = async () => {
-    if (!translatedText) return;
-    await writeText(translatedText);
-    setCopied(true);
-  };
+    if (!translatedText) return
+    await writeText(translatedText)
+    setCopied(true)
+  }
 
   // Esc closes; ⌘C / Ctrl+C copies every translation unless some text is selected;
   // holding Space shows the original picture.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key === "Escape" &&
-        !document.querySelector("[data-state=open][role=menu]")
-      ) {
-        screenshot.close();
-      } else if (
-        (isMac ? event.metaKey : event.ctrlKey) &&
-        event.key.toLowerCase() === "c"
-      ) {
+      if (event.key === "Escape" && !document.querySelector("[data-state=open][role=menu]")) {
+        screenshot.close()
+      } else if ((isMac ? event.metaKey : event.ctrlKey) && event.key.toLowerCase() === "c") {
         if (!window.getSelection()?.toString()) {
-          event.preventDefault();
-          copy();
+          event.preventDefault()
+          copy()
         }
-      } else if (
-        event.key === " " &&
-        !event.repeat &&
-        (event.target as HTMLElement).tagName !== "BUTTON"
-      ) {
-        event.preventDefault();
-        setHoldingSpace(true);
+      } else if (event.key === " " && !event.repeat && (event.target as HTMLElement).tagName !== "BUTTON") {
+        event.preventDefault()
+        setHoldingSpace(true)
       }
-    };
+    }
     const onKeyUp = (event: KeyboardEvent) => {
-      if (event.key === " ") setHoldingSpace(false);
-    };
-    const onBlur = () => setHoldingSpace(false);
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", onBlur);
+      if (event.key === " ") setHoldingSpace(false)
+    }
+    const onBlur = () => setHoldingSpace(false)
+    window.addEventListener("keydown", onKeyDown)
+    window.addEventListener("keyup", onKeyUp)
+    window.addEventListener("blur", onBlur)
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", onBlur);
-    };
-  });
+      window.removeEventListener("keydown", onKeyDown)
+      window.removeEventListener("keyup", onKeyUp)
+      window.removeEventListener("blur", onBlur)
+    }
+  })
 
-  if (!view) return null;
+  if (!view) return null
 
-  const busy =
-    view.status === "recognizing" ||
-    view.status === "loading" ||
-    view.status === "streaming";
-  const hasBlocks = view.blocks.length > 0;
-  const original = showOriginal || holdingSpace;
+  const busy = view.status === "recognizing" || view.status === "loading" || view.status === "streaming"
+  const hasBlocks = view.blocks.length > 0
+  const original = showOriginal || holdingSpace
 
   return (
     <WindowFrame ref={rootRef} tabIndex={-1} fill>
       {/* Toolbar. Dragging the empty area moves the window. */}
-      <div
-        data-tauri-drag-region
-        style={{ height: TOOLBAR_HEIGHT }}
-        className="flex shrink-0 items-center gap-2 border-b px-3"
-      >
+      <div data-tauri-drag-region style={{ height: TOOLBAR_HEIGHT }} className="flex shrink-0 items-center gap-2 border-b px-3">
         {hasBlocks && (
           <DropdownMenu>
             <Tooltip>
               <TooltipTrigger asChild>
                 <DropdownMenuTrigger asChild>
                   <Button variant="secondary" size="sm" className="font-medium">
-                    <span className="text-muted-foreground">
-                      {view.sourceLabel || "Auto-detect"}
-                    </span>
+                    <span className="text-muted-foreground">{view.sourceLabel || "Auto-detect"}</span>
                     <ArrowRight className="text-muted-foreground/70" />
                     <span>{view.targetLabel || "…"}</span>
                   </Button>
                 </DropdownMenuTrigger>
               </TooltipTrigger>
-              <TooltipContent>
-                Choose the target language for this screenshot
-              </TooltipContent>
+              <TooltipContent>Choose the target language for this screenshot</TooltipContent>
             </Tooltip>
             <DropdownMenuContent
               align="start"
-              className="max-h-80"
-              onCloseAutoFocus={(e) => e.preventDefault()}
-            >
+              className="max-h-[min(20rem,var(--radix-dropdown-menu-content-available-height))] min-w-52"
+              onCloseAutoFocus={(e) => e.preventDefault()}>
               <DropdownMenuRadioGroup
                 value={view.targetOverride ?? AUTO}
-                onValueChange={(value) =>
-                  screenshot.translate(value === AUTO ? null : value)
-                }
+                onValueChange={(value) => screenshot.translate(value === AUTO ? null : value)}
               >
-                <DropdownMenuRadioItem value={AUTO}>
-                  Auto (from Settings)
-                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value={AUTO}>Auto (from Settings)</DropdownMenuRadioItem>
                 <DropdownMenuSeparator />
                 {languages.map((language) => (
                   <DropdownMenuRadioItem key={language.id} value={language.id}>
@@ -230,18 +184,12 @@ export function Screenshot() {
             >
               <Eye />
             </ToolbarButton>
-            <ToolbarButton
-              label={copied ? "Copied" : "Copy the translation"}
-              onClick={copy}
-            >
+            <ToolbarButton label={copied ? "Copied" : "Copy the translation"} onClick={copy}>
               {copied ? <Check /> : <Copy />}
             </ToolbarButton>
           </>
         )}
-        <ToolbarButton
-          label="New screenshot"
-          onClick={() => screenshot.trigger()}
-        >
+        <ToolbarButton label="New screenshot" onClick={() => screenshot.trigger()}>
           <Crop />
         </ToolbarButton>
         <ToolbarButton label="Close (Esc)" onClick={() => screenshot.close()}>
@@ -253,17 +201,12 @@ export function Screenshot() {
       <div className="relative min-h-0 flex-1">
         {view.error && <ErrorBanner view={view} floating={hasImage} />}
         {hasImage && mode === "image" && imageUrl && (
-          <Picture
-            view={view}
-            imageUrl={imageUrl}
-            original={original}
-            busy={busy}
-          />
+          <Picture view={view} imageUrl={imageUrl} original={original} busy={busy} />
         )}
         {mode === "text" && <TextList blocks={view.blocks} />}
       </div>
     </WindowFrame>
-  );
+  )
 }
 
 function ToolbarButton({
@@ -273,11 +216,11 @@ function ToolbarButton({
   disabled,
   active,
 }: {
-  label: string;
-  children: React.ReactNode;
-  onClick: () => void;
-  disabled?: boolean;
-  active?: boolean;
+  label: string
+  children: React.ReactNode
+  onClick: () => void
+  disabled?: boolean
+  active?: boolean
 }) {
   return (
     <Tooltip>
@@ -296,31 +239,14 @@ function ToolbarButton({
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
-  );
+  )
 }
 
 /** Floats over the picture when there is one; otherwise fills the body and scrolls. */
-function ErrorBanner({
-  view,
-  floating,
-}: {
-  view: ScreenshotView;
-  floating: boolean;
-}) {
-  const action = view.needsPermission
-    ? "Open System Settings"
-    : view.needsSettings
-      ? "Open Settings"
-      : null;
+function ErrorBanner({ view, floating }: { view: ScreenshotView; floating: boolean }) {
+  const action = view.needsPermission ? "Open System Settings" : view.needsSettings ? "Open Settings" : null
   return (
-    <div
-      className={cn(
-        "z-10 p-3",
-        floating
-          ? "absolute inset-x-0 top-0"
-          : "absolute inset-0 overflow-y-auto",
-      )}
-    >
+    <div className={cn("z-10 p-3", floating ? "absolute inset-x-0 top-0" : "absolute inset-0 overflow-y-auto")}>
       <Alert className="border-amber-500/30 bg-background/95 text-foreground shadow-sm">
         <TriangleAlert className="text-amber-500" />
         <AlertDescription className="text-foreground">
@@ -332,10 +258,10 @@ function ErrorBanner({
               className="mt-2"
               onClick={() => {
                 if (view.needsPermission) {
-                  screenshot.openPermissionSettings();
+                  screenshot.openPermissionSettings()
                 } else {
-                  screenshot.close();
-                  app.openSettings();
+                  screenshot.close()
+                  app.openSettings()
                 }
               }}
             >
@@ -345,225 +271,239 @@ function ErrorBanner({
         </AlertDescription>
       </Alert>
     </div>
-  );
+  )
 }
 
-/** The screenshot, scaled to fit, with each translated paragraph painted over its original. */
+/** A translated block is drawn (and its original erased) once it differs from the original. */
+const drawn = (block: ScreenshotBlock) =>
+  block.translate &&
+  block.translation !== null &&
+  block.translation.replace(/\s+/g, " ").trim() !== block.source.replace(/\s+/g, " ").trim()
+
+const grow = (rect: Rect, by: number): Rect => ({
+  x: rect.x - by,
+  y: rect.y - by,
+  width: rect.width + 2 * by,
+  height: rect.height + 2 * by,
+})
+
+/**
+ * The screenshot, scaled to fit: a canvas copy where the original text of every translated
+ * block is erased (the background filled in from around it), with the translations on top.
+ */
 function Picture({
   view,
   imageUrl,
   original,
   busy,
 }: {
-  view: ScreenshotView;
-  imageUrl: string;
-  original: boolean;
-  busy: boolean;
+  view: ScreenshotView
+  imageUrl: string
+  original: boolean
+  busy: boolean
 }) {
-  const boxRef = useRef<HTMLDivElement>(null);
-  const [box, setBox] = useState({ width: 0, height: 0 });
+  const boxRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const [box, setBox] = useState({ width: 0, height: 0 })
+  const pixels = useRef<{ source: ImageData; target: ImageData; erased: Set<number> } | null>(null)
+  const [loaded, setLoaded] = useState(0)
 
   useLayoutEffect(() => {
-    const element = boxRef.current;
-    if (!element) return;
+    const element = boxRef.current
+    if (!element) return
     const observer = new ResizeObserver(([entry]) =>
-      setBox({
-        width: entry.contentRect.width,
-        height: entry.contentRect.height,
-      }),
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+      setBox({ width: entry.contentRect.width, height: entry.contentRect.height }),
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  // Draw the picture into the canvas and keep its untouched pixels to sample from.
+  useEffect(() => {
+    pixels.current = null
+    const image = new Image()
+    image.onload = () => {
+      const canvas = canvasRef.current
+      const context = canvas?.getContext("2d", { willReadFrequently: true })
+      if (!canvas || !context) return
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      context.drawImage(image, 0, 0)
+      const source = context.getImageData(0, 0, canvas.width, canvas.height)
+      const target = new ImageData(new Uint8ClampedArray(source.data), source.width, source.height)
+      pixels.current = { source, target, erased: new Set() }
+      setLoaded((n) => n + 1)
+    }
+    image.src = imageUrl
+  }, [imageUrl])
+
+  // Erase the lines of blocks whose translation has arrived; put back those reset by a retry.
+  useEffect(() => {
+    const state = pixels.current
+    const context = canvasRef.current?.getContext("2d", { willReadFrequently: true })
+    if (!state || !context) return
+    const changed: Rect[] = []
+    view.blocks.forEach((block, i) => {
+      const want = drawn(block)
+      if (want === state.erased.has(i)) return
+      for (const line of block.lines) {
+        const rect = grow(line, erasePadding(block.lineHeight))
+        if (want) erase(state.source, state.target, rect)
+        else restore(state.source, state.target, rect)
+        changed.push(rect)
+      }
+      if (want) state.erased.add(i)
+      else state.erased.delete(i)
+    })
+    for (const rect of changed) {
+      context.putImageData(
+        state.target,
+        0,
+        0,
+        Math.floor(rect.x),
+        Math.floor(rect.y),
+        Math.ceil(rect.width) + 1,
+        Math.ceil(rect.height) + 1,
+      )
+    }
+  }, [view.blocks, loaded])
 
   // Image pixels → CSS pixels: natural size at the screen's scale, shrunk to fit.
-  const dpr = window.devicePixelRatio || 1;
-  const naturalWidth = view.imageWidth / dpr;
-  const naturalHeight = view.imageHeight / dpr;
-  const fit =
-    box.width > 0
-      ? Math.min(1, box.width / naturalWidth, box.height / naturalHeight)
-      : 1;
-  const k = fit / dpr;
-  const limits = useMemo(
-    () => rightLimits(view.blocks, view.imageWidth),
-    [view.blocks, view.imageWidth],
-  );
+  const dpr = window.devicePixelRatio || 1
+  const naturalWidth = view.imageWidth / dpr
+  const naturalHeight = view.imageHeight / dpr
+  const fit = box.width > 0 ? Math.min(1, box.width / naturalWidth, box.height / naturalHeight) : 1
+  const k = fit / dpr
 
   return (
     <div ref={boxRef} className="absolute inset-0 overflow-hidden">
-      <div
-        className="relative"
-        style={{ width: naturalWidth * fit, height: naturalHeight * fit }}
-      >
-        <img
-          src={imageUrl}
-          alt=""
-          draggable={false}
-          className="absolute inset-0 size-full select-none"
-        />
+      <div className="relative" style={{ width: naturalWidth * fit, height: naturalHeight * fit }}>
+        <canvas ref={canvasRef} className="absolute inset-0 size-full select-none" />
+        {original && (
+          <img src={imageUrl} alt="" draggable={false} className="absolute inset-0 size-full select-none" />
+        )}
         {!original &&
-          view.blocks.map((block, i) => (
-            <Overlay
-              key={`${view.sessionId}-${i}`}
-              block={block}
-              k={k}
-              busy={busy}
-              rightLimit={limits[i]}
-            />
-          ))}
+          view.blocks.map((block, i) =>
+            drawn(block) ? (
+              <Translation key={`${view.sessionId}-${i}`} block={block} k={k} />
+            ) : block.translate && block.translation === null && busy ? (
+              <Pending key={`${view.sessionId}-${i}`} block={block} k={k} />
+            ) : null,
+          )}
       </div>
     </div>
-  );
+  )
 }
 
-/** Padding (image px) painted around a block, so the original glyphs are fully covered. */
-const padding = (block: ScreenshotBlock) => Math.max(2, block.lineHeight * 0.2);
-
-/**
- * For each block, how far right (image px) its box may grow: up to the next block on the
- * same rows, or the image edge. A one-line translation longer than the original then uses
- * the free space beside it instead of shrinking.
- */
-function rightLimits(blocks: ScreenshotBlock[], imageWidth: number): number[] {
-  return blocks.map((block) => {
-    let limit = imageWidth;
-    for (const other of blocks) {
-      if (other === block || other.rect.x < block.rect.x + block.rect.width)
-        continue;
-      const overlap =
-        Math.min(
-          block.rect.y + block.rect.height,
-          other.rect.y + other.rect.height,
-        ) - Math.max(block.rect.y, other.rect.y);
-      if (overlap > 0)
-        limit = Math.min(
-          limit,
-          other.rect.x - padding(other) - block.lineHeight * 0.5,
-        );
-    }
-    return limit;
-  });
-}
-
-function Overlay({
-  block,
-  k,
-  busy,
-  rightLimit,
-}: {
-  block: ScreenshotBlock;
-  k: number;
-  busy: boolean;
-  rightLimit: number;
-}) {
-  if (!block.translate) return null;
-  const pad = padding(block);
-  const style = {
-    left: (block.rect.x - pad) * k,
-    top: (block.rect.y - pad) * k,
-    width: (block.rect.width + 2 * pad) * k,
-    height: (block.rect.height + 2 * pad) * k,
-  };
-  if (block.translation === null) {
-    // Still waiting: the original stays visible under a soft highlight.
-    return busy ? (
-      <div
-        style={style}
-        className="absolute animate-pulse rounded-[3px] bg-primary/15 ring-1 ring-primary/30"
-      />
-    ) : null;
-  }
+/** Still waiting: the original stays visible under a soft highlight. */
+function Pending({ block, k }: { block: ScreenshotBlock; k: number }) {
+  const rect = grow(block.rect, Math.max(2, block.lineHeight * 0.2))
   return (
-    <FitText
-      text={block.translation}
-      title={block.source}
-      singleLine={block.lineCount === 1}
-      maxWidth={
-        Math.max(block.rect.width + 2 * pad, rightLimit - block.rect.x + pad) *
-        k
-      }
-      // OCR boxes hug the glyphs, so their height is about the font size.
-      fontSize={block.lineHeight * k}
-      padding={pad * k}
-      style={{
-        ...style,
-        background: block.background,
-        color: block.foreground,
-        fontWeight: block.bold ? 600 : 400,
-      }}
+    <div
+      style={{ left: rect.x * k, top: rect.y * k, width: rect.width * k, height: rect.height * k }}
+      className="absolute animate-pulse rounded-[3px] bg-primary/15 ring-1 ring-primary/30"
     />
-  );
+  )
 }
 
+/** Each fitting step shrinks the font by this factor. */
+const STEP = 0.94
+
 /**
- * Text that fits its box (translations are often longer than the original): a single line
- * first widens into the free space up to `maxWidth`, then the font shrinks until it fits.
+ * A translation drawn where its original was, on the erased background: same colour, size,
+ * weight and line spacing. When it is longer it first uses the free space beside it (or,
+ * centred, on both sides), then shrinks a little, then wraps into the free space below, and
+ * only then shrinks further.
  */
-function FitText({
-  text,
-  title,
-  singleLine,
-  maxWidth,
-  fontSize,
-  padding,
-  style,
-}: {
-  text: string;
-  title: string;
-  singleLine: boolean;
-  maxWidth: number;
-  fontSize: number;
-  padding: number;
-  style: React.CSSProperties & { width: number; height: number };
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const textRef = useRef<HTMLSpanElement>(null);
+function Translation({ block, k }: { block: ScreenshotBlock; k: number }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const text = block.translation ?? ""
+  const single = block.lineCount === 1
+
+  // Size measured from the original glyphs; line spacing from the original lines' centres
+  // (a usual 1.25 for a single line). Each line box is centred on the original line.
+  const fontSize = block.fontSize * k
+  const centre = (r: Rect) => r.y + r.height / 2
+  const first = block.lines[0] ?? block.rect
+  const last = block.lines[block.lines.length - 1] ?? block.rect
+  const pitch = block.lines.length > 1 ? (centre(last) - centre(first)) / (block.lines.length - 1) : block.fontSize * 1.25
+  const lineHeight = fontSize * Math.max(1.1, pitch / block.fontSize)
+  const top = centre(first) * k - lineHeight / 2
+  const left = block.rect.x * k
+  const width = block.rect.width * k
+  const center = (block.rect.x + block.rect.width / 2) * k
+  const spaceLeft = block.space.x * k
+  const spaceRight = (block.space.x + block.space.width) * k
+  const spaceBottom = (block.space.y + block.space.height) * k
 
   useLayoutEffect(() => {
-    const element = ref.current;
-    if (!element || !textRef.current) return;
-    let size = fontSize;
-    element.style.fontSize = `${size}px`;
-    element.style.width = `${style.width}px`;
-    if (singleLine) {
-      const needed =
-        textRef.current.getBoundingClientRect().width + 2 * padding + 1;
-      element.style.width = `${Math.min(maxWidth, Math.max(style.width, needed))}px`;
+    const element = ref.current
+    if (!element) return
+    const set = (scale: number, wrap: boolean, boxWidth: number | null) => {
+      element.style.background = ""
+      element.style.padding = ""
+      element.style.borderRadius = ""
+      element.style.fontSize = `${fontSize * scale}px`
+      element.style.lineHeight = `${lineHeight * scale}px`
+      element.style.whiteSpace = wrap ? "normal" : "nowrap"
+      element.style.width = boxWidth === null ? "max-content" : `${boxWidth}px`
     }
-    while (
-      size > 6 &&
-      (element.scrollHeight > element.clientHeight + 1 ||
-        element.scrollWidth > element.clientWidth + 1)
-    ) {
-      size *= 0.92;
-      element.style.fontSize = `${size}px`;
+    const tallest = Math.max(spaceBottom - top, centre(last) * k + lineHeight / 2 - top)
+    const tryScales = (from: number, to: number, wrap: boolean, boxWidth: number | null, maxWidth: number) => {
+      for (let scale = from; scale >= to; scale *= STEP) {
+        set(scale, wrap, boxWidth)
+        if (element.scrollWidth <= maxWidth + 1 && element.scrollHeight <= tallest + 1) return true
+      }
+      return false
     }
-  }, [
-    text,
-    fontSize,
-    padding,
-    singleLine,
-    maxWidth,
-    style.width,
-    style.height,
-  ]);
+
+    if (single) {
+      const maxWidth = block.centered
+        ? 2 * Math.min(center - spaceLeft, spaceRight - center)
+        : Math.max(width, spaceRight - left)
+      const fitsBeside = tryScales(1, 0.8, false, null, maxWidth)
+      let pill = false
+      if (!fitsBeside && block.centered) {
+        // A pill or a button too small for the translation: widen it to the right from its
+        // left edge, in its own colour and with its own inner margin.
+        set(0.9, false, null)
+        pill = true
+        const inner = Math.max(0, left - spaceLeft)
+        element.style.background = block.background
+        element.style.padding = `0.15em ${inner}px`
+        element.style.borderRadius = "0.4em"
+      } else if (!fitsBeside) {
+        const done = tryScales(1, 0.75, true, maxWidth, maxWidth) || tryScales(0.75, 0.35, true, maxWidth, maxWidth)
+        if (!done) set(0.35, true, maxWidth)
+      }
+      // A centred label stays centred on the original's centre.
+      const drawnWidth = element.offsetWidth
+      element.style.left = `${pill ? spaceLeft : block.centered ? center - drawnWidth / 2 : left}px`
+      // The pill's top padding would push the text down: lift the box by as much.
+      element.style.top = `${pill ? top - 0.15 * 0.9 * fontSize : top}px`
+    } else {
+      const done = tryScales(1, 0.75, true, width, width) || tryScales(0.75, 0.35, true, width, width)
+      if (!done) set(0.35, true, width)
+      element.style.left = `${left}px`
+    }
+  }, [text, fontSize, lineHeight, top, left, width, center, spaceLeft, spaceRight, spaceBottom, single, block.centered, last, k])
 
   return (
     <div
       ref={ref}
-      title={title}
-      style={{ ...style, paddingInline: padding, lineHeight: 1.2 }}
-      className={cn(
-        "selectable absolute flex items-center overflow-hidden rounded-[2px] font-sans",
-        singleLine ? "whitespace-nowrap" : "break-words",
-      )}
+      title={block.source}
+      style={{
+        top,
+        left,
+        color: block.foreground,
+        fontWeight: block.bold ? 600 : 400,
+        textAlign: block.centered ? "center" : "left",
+      }}
+      className="selectable absolute font-sans break-words"
     >
-      <span ref={textRef} className={singleLine ? undefined : "w-full"}>
-        {text}
-      </span>
+      {text}
     </div>
-  );
+  )
 }
 
 /** The same translations as a list, original above each one. */
@@ -575,17 +515,13 @@ function TextList({ blocks }: { blocks: ScreenshotBlock[] }) {
           .filter((b) => b.translate)
           .map((block, i) => (
             <li key={i} className="flex flex-col gap-0.5">
-              <span className="selectable text-xs text-muted-foreground">
-                {block.source}
-              </span>
+              <span className="selectable text-xs text-muted-foreground">{block.source}</span>
               <span className="selectable text-[15px] leading-snug">
-                {block.translation ?? (
-                  <span className="text-muted-foreground">…</span>
-                )}
+                {block.translation ?? <span className="text-muted-foreground">…</span>}
               </span>
             </li>
           ))}
       </ol>
     </div>
-  );
+  )
 }

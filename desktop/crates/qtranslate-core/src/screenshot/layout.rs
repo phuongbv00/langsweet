@@ -11,8 +11,19 @@ use super::{Block, OcrLine, Rect, is_cjk};
 const MAX_HEIGHT_RATIO: f32 = 1.35;
 /// The gap between two lines of one paragraph is at most this many line heights.
 const MAX_GAP: f32 = 0.9;
+/// Up to this gap (in line heights) lines stack like a paragraph whatever their length...
+const TIGHT_GAP: f32 = 0.45;
+/// ...beyond it, only after a line this wide (in line heights), one that wrapped: a short
+/// line followed by a looser one is a UI label above its value.
+const WRAPPED_WIDTH: f32 = 6.0;
 
-pub fn group_lines(mut lines: Vec<OcrLine>) -> Vec<Block> {
+pub fn group_lines(lines: Vec<OcrLine>) -> Vec<Block> {
+    group_lines_with(lines, |_, _| false)
+}
+
+/// As [`group_lines`], but two lines with `separated(upper, lower)` (a border or a divider
+/// drawn between them) never join.
+pub fn group_lines_with(mut lines: Vec<OcrLine>, separated: impl Fn(&Rect, &Rect) -> bool) -> Vec<Block> {
     lines.retain(|l| !l.text.trim().is_empty() && l.rect.width > 0.0 && l.rect.height > 0.0);
     lines.sort_by(|a, b| a.rect.y.total_cmp(&b.rect.y).then(a.rect.x.total_cmp(&b.rect.x)));
 
@@ -21,7 +32,7 @@ pub fn group_lines(mut lines: Vec<OcrLine>) -> Vec<Block> {
         let best = blocks
             .iter()
             .enumerate()
-            .filter_map(|(i, block)| block.gap_to(&line.rect).map(|gap| (i, gap)))
+            .filter_map(|(i, block)| block.gap_to(&line.rect).filter(|_| !separated(block.last(), &line.rect)).map(|gap| (i, gap)))
             .min_by(|a, b| a.1.total_cmp(&b.1));
         match best {
             Some((i, _)) => blocks[i].push(line),
@@ -56,6 +67,9 @@ impl Draft {
         let height = (next.height + last.height) / 2.0;
         let gap = next.y - last.bottom();
         if gap < -0.4 * height || gap > MAX_GAP * height {
+            return None;
+        }
+        if gap > TIGHT_GAP * height && last.width < WRAPPED_WIDTH * height {
             return None;
         }
         let overlap = next.horizontal_overlap(last);
@@ -94,7 +108,7 @@ mod tests {
     use super::*;
 
     fn line(text: &str, x: f32, y: f32, width: f32, height: f32) -> OcrLine {
-        OcrLine { text: text.into(), rect: Rect::new(x, y, width, height), confidence: 1.0 }
+        OcrLine { text: text.into(), rect: Rect::new(x, y, width, height), confidence: 1.0, chars: Vec::new() }
     }
 
     #[test]
@@ -140,6 +154,25 @@ mod tests {
             line("to qTranslate", 120.0 + 40.0, 28.0, 120.0, 24.0),
         ]);
         assert_eq!(blocks.len(), 1);
+    }
+
+    #[test]
+    fn keeps_a_label_apart_from_the_value_below() {
+        let blocks = group_lines(vec![
+            line("Fields", 0.0, 0.0, 110.0, 31.0),
+            line("優先度*", 0.0, 57.0, 150.0, 34.0), // gap 0.8h after a short line
+            line("A long paragraph line that wrapped at the edge", 0.0, 200.0, 600.0, 30.0),
+            line("and its loosely spaced next line", 0.0, 255.0, 400.0, 30.0), // gap 0.83h
+        ]);
+        let texts: Vec<_> = blocks.iter().map(|b| b.text.as_str()).collect();
+        assert_eq!(texts, ["Fields", "優先度*", "A long paragraph line that wrapped at the edge and its loosely spaced next line"]);
+    }
+
+    #[test]
+    fn a_border_between_lines_keeps_them_apart() {
+        let lines = vec![line("Demo", 0.0, 0.0, 300.0, 20.0), line("yyyy/mm/dd", 0.0, 24.0, 300.0, 20.0)];
+        assert_eq!(group_lines(lines.clone()).len(), 1);
+        assert_eq!(group_lines_with(lines, |_, _| true).len(), 2);
     }
 
     #[test]

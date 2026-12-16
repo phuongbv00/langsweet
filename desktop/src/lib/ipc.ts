@@ -116,8 +116,16 @@ export type Rect = { x: number; y: number; width: number; height: number }
 /** One paragraph painted over the screenshot. Coordinates are image pixels. */
 export type ScreenshotBlock = {
   rect: Rect
+  /** Each original line's box, erased before the translation is drawn. */
+  lines: Rect[]
   lineHeight: number
+  /** Font size (image pixels) that matches the original glyphs. */
+  fontSize: number
   lineCount: number
+  /** Plain background around the block that a longer translation may grow into. */
+  space: Rect
+  /** A one-line label centred in its space (a button): the translation is centred too. */
+  centered: boolean
   source: string
   /** null while waiting for the model. */
   translation: string | null

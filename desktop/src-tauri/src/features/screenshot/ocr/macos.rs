@@ -3,7 +3,7 @@
 
 use objc2::AllocAnyThread;
 use objc2::rc::{Retained, autoreleasepool};
-use objc2_foundation::{NSArray, NSData, NSDictionary};
+use objc2_foundation::{NSArray, NSData, NSDictionary, NSRange};
 use objc2_vision::{
     VNImageRequestHandler, VNRecognizeTextRequest, VNRequest, VNRequestTextRecognitionLevel,
 };
@@ -36,7 +36,22 @@ pub fn recognize(png: &[u8], width: u32, height: u32) -> Result<Vec<OcrLine>, St
                 bounds.size.width as f32 * w,
                 bounds.size.height as f32 * h,
             );
-            lines.push(OcrLine { text, rect, confidence });
+            // Each character's centre, so a leading icon read as a character can be cut off.
+            let mut chars = Vec::with_capacity(text.chars().count());
+            let mut offset = 0; // UTF-16
+            for c in text.chars() {
+                let len = c.len_utf16();
+                // SAFETY: the range lies within the candidate's string.
+                let centre = unsafe { candidate.boundingBoxForRange_error(NSRange::new(offset, len)) }
+                    .ok()
+                    .map(|b| unsafe { b.boundingBox() })
+                    .filter(|b| b.size.width > 0.0)
+                    .map(|b| (b.origin.x + b.size.width / 2.0) as f32 * w);
+                // A space has no box: it sits where the previous character ends.
+                chars.push(centre.or(chars.last().copied()).unwrap_or(rect.x));
+                offset += len;
+            }
+            lines.push(OcrLine { text, rect, confidence, chars });
         }
         Ok(lines)
     })
@@ -44,7 +59,9 @@ pub fn recognize(png: &[u8], width: u32, height: u32) -> Result<Vec<OcrLine>, St
 
 #[cfg(test)]
 mod tests {
-    use qtranslate_core::screenshot::layout::group_lines;
+    use qtranslate_core::screenshot::clean::clean_lines;
+    use qtranslate_core::screenshot::color::separated;
+    use qtranslate_core::screenshot::layout::group_lines_with;
 
     /// Manual check on a real picture:
     /// `QTRANSLATE_OCR_SAMPLE=/path/to.png cargo test -p qtranslate ocr -- --ignored --nocapture`
@@ -59,7 +76,8 @@ mod tests {
         println!("{} lines in {:?}", lines.len(), start.elapsed());
         let rgba = image.to_rgba8();
         let pixels = qtranslate_core::screenshot::color::Pixels { width: rgba.width(), height: rgba.height(), rgba: rgba.as_raw() };
-        for block in group_lines(lines) {
+        let lines = clean_lines(lines, &pixels);
+        for block in group_lines_with(lines, |a, b| separated(&pixels, a, b)) {
             let colors = qtranslate_core::screenshot::color::block_colors(&pixels, &block.rect, 3.0);
             println!("{:?} {:.0}px ink {:.3}  {}", block.rect, block.line_height, colors.ink, block.text);
         }

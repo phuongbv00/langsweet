@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use qtranslate_core::screenshot::cache::TranslationCache;
-use qtranslate_core::screenshot::color::{BlockColors, Pixels, block_colors};
-use qtranslate_core::screenshot::{Block, Rect, layout, protocol, should_translate};
+use qtranslate_core::screenshot::color::{BlockColors, FreeSpace, Pixels, block_colors, free_space, ink_bounds, separated};
+use qtranslate_core::screenshot::{Block, Rect, clean, font_size, layout, protocol, should_translate};
 use qtranslate_core::translate::{self, Language, PromptStyle, TranslateEvent, TranslateJob, TranslationTarget};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
@@ -121,8 +121,16 @@ pub enum Status {
 #[serde(rename_all = "camelCase")]
 pub struct BlockView {
     pub rect: Rect,
+    /// Each original line's box, erased before the translation is drawn.
+    pub lines: Vec<Rect>,
     pub line_height: f32,
+    /// Font size (image pixels) that matches the original glyphs.
+    pub font_size: f32,
     pub line_count: usize,
+    /// Plain background around the block a longer translation may grow into.
+    pub space: Rect,
+    /// A one-line label centred in its space (a button, a tab): the translation is centred too.
+    pub centered: bool,
     pub source: String,
     /// `None` while waiting; for skipped blocks, the source itself.
     pub translation: Option<String>,
@@ -270,15 +278,24 @@ fn open_capture(app: &AppHandle, png: Vec<u8>, cursor: Option<PhysicalPosition<i
     app.state::<Jobs>().spawn(ID, async move {
         let app = task_app;
         let recognized = tauri::async_runtime::spawn_blocking(move || {
-            let lines = ocr::recognize(&png, width, height)?;
-            let blocks = layout::group_lines(lines);
             let pixels = Pixels { width, height, rgba: image.as_raw() };
+            let lines = clean::clean_lines(ocr::recognize(&png, width, height)?, &pixels);
+            let blocks = layout::group_lines_with(lines, |upper, lower| separated(&pixels, upper, lower));
             Ok::<_, String>(
                 blocks
                     .into_iter()
                     .map(|block| {
                         let colors = block_colors(&pixels, &block.rect, (block.line_height * 0.25).max(2.0));
-                        paint(block, &colors)
+                        // Measure on the glyphs themselves, not the loose OCR boxes.
+                        let mut block = block;
+                        let inked: Vec<Rect> =
+                            block.lines.iter().map(|line| ink_bounds(&pixels, line).unwrap_or(*line)).collect();
+                        let tallest = inked.iter().map(|r| r.height).fold(0.0, f32::max);
+                        let size = font_size(&block.text, tallest).clamp(0.75 * block.line_height, 1.5 * block.line_height);
+                        block.rect = inked.iter().skip(1).fold(inked[0], |all, r| all.union(r));
+                        block.lines = inked;
+                        let space = free_space(&pixels, &block.rect, colors.background, block.line_height);
+                        paint(block, size, &colors, &space)
                     })
                     .collect::<Vec<_>>(),
             )
@@ -325,14 +342,28 @@ fn open_capture(app: &AppHandle, png: Vec<u8>, cursor: Option<PhysicalPosition<i
 const CHUNK_CHARS: usize = 400;
 const MAX_CHUNKS: usize = 4;
 
+/// A one-line block is centred (a button) when the free space on its two sides differs by
+/// at most this many line heights and adds up to at most this many.
+const CENTERED_SLACK: f32 = 0.6;
+const CENTERED_MAX: f32 = 6.0;
+
 /// Glyph pixels cover about 12–23% of a regular text box and 26–40% of a bold one.
 const BOLD_INK: f32 = 0.25;
 
-fn paint(block: Block, colors: &BlockColors) -> BlockView {
+fn paint(block: Block, font_size: f32, colors: &BlockColors, space: &FreeSpace) -> BlockView {
+    let (left, right) = (block.rect.x - space.left, space.right - block.rect.right());
+    let centered = block.lines.len() == 1
+        && left > 0.0
+        && left + right < CENTERED_MAX * block.line_height
+        && (left - right).abs() < CENTERED_SLACK * block.line_height;
     BlockView {
         rect: block.rect,
         line_height: block.line_height,
+        font_size,
         line_count: block.lines.len(),
+        lines: block.lines,
+        space: Rect::new(space.left, block.rect.y, space.right - space.left, space.bottom - block.rect.y),
+        centered,
         source: block.text,
         translation: None,
         translate: true,
