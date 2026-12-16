@@ -6,6 +6,7 @@ mod macos;
 #[derive(Debug, thiserror::Error)]
 pub enum CaptureError {
     #[error("qTranslate needs Screen Recording access to read the screen.")]
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     PermissionDenied,
     #[error("Screenshots are not supported on this system yet.")]
     #[cfg_attr(target_os = "macos", allow(dead_code))]
