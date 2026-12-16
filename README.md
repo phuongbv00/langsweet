@@ -7,6 +7,7 @@ A desktop translator for **macOS, Windows and Linux**: **select text in any app 
 - Automatic language detection: foreign text → your language (Vietnamese by default), text already in your language → English. Change it in Settings, or pick a target language right in the popup.
 - Single words come with pronunciation, part of speech, meanings and examples.
 - Markdown in the translation is rendered; Copy keeps the raw Markdown.
+- **Replace** pastes the translation over the selected text in the app it came from (⌘↩ / Ctrl+Enter).
 - Light, dark or follow-the-system theme (Settings → General → Appearance). The windows look the same on every OS.
 - API keys are stored in the OS credential store: macOS Keychain, Windows Credential Manager, or Secret Service (GNOME Keyring / KWallet) on Linux.
 
@@ -20,9 +21,11 @@ Download the installer for your OS from the [Releases](https://github.com/phuong
 |---|---|---|
 | macOS | Apple Silicon (arm64) | `.dmg` |
 | Windows | x64, ARM64 | `.msi` / `-setup.exe` (ARM64: `-setup.exe` only) |
-| Linux | x64, arm64 | `.AppImage` / `.deb` |
+| Linux | x64, arm64 | `.AppImage` / `.deb` / `.rpm` |
 
 Intel Macs are not built by CI; build from source on one.
+
+The builds are not signed with an Apple Developer ID or a Windows code-signing certificate yet, so macOS and Windows warn before the first launch: see [Opening an unsigned build](#opening-an-unsigned-build).
 
 On first launch Settings opens → **Provider** tab → paste your API key → **Test connection**.
 
@@ -31,6 +34,24 @@ macOS 13+. macOS asks for **Accessibility** access: enable qTranslate in System 
 
 ### Windows
 Windows 10/11. The shortcut copies the selection with Ctrl+C and restores your clipboard afterwards.
+
+### Opening an unsigned build
+
+**macOS**
+1. Drag qTranslate from the `.dmg` to Applications and open it. When macOS says it cannot verify the app, click **Done**.
+2. Open **System Settings → Privacy & Security**, scroll to **Security**, click **Open Anyway** next to the qTranslate message, confirm with your password, then click **Open**. On macOS 13–14 you can instead right-click the app → **Open** → **Open**.
+3. If macOS says the app **is damaged and can't be opened**, remove the quarantine flag and open it again:
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/qTranslate.app
+   ```
+4. After each update, macOS sees the unsigned new version as a different app: in **Accessibility** (and **Screen Recording**), remove qTranslate with **–** and enable it again.
+
+**Windows**
+1. If the browser warns about the download, choose **Keep** (Edge: **⋯ → Keep → Show more → Keep anyway**).
+2. When **Windows protected your PC** (SmartScreen) appears, click **More info → Run anyway**.
+3. With **Smart App Control** on (Windows 11), unsigned apps are blocked outright. The only way around it is to turn Smart App Control off in Windows Security → App & browser control; on many Windows 11 versions it cannot be turned back on without reinstalling Windows.
+
+**Linux**: no prompts. Make the AppImage executable first: `chmod +x qTranslate_*.AppImage`.
 
 ### Linux
 qTranslate reads the PRIMARY selection, so there is no need to copy first. The `.deb` depends on `libxdo3`.
@@ -43,6 +64,7 @@ qTranslate reads the PRIMARY selection, so there is no need to copy first. The `
 |---|---|
 | Translate the selection | Select text → **⌥T** / **Alt+T** (change in Settings → Selection) |
 | Copy the translation | ⌘C / Ctrl+C in the popup or the Copy button |
+| Replace the selection with the translation | ⌘↩ / Ctrl+Enter in the popup or the Replace button |
 | Change the target language for this translation | The "Source → Target" menu at the top of the popup |
 | Close the popup | Esc or click outside |
 | Open Settings | Tray / menu bar icon → Settings…, or launch qTranslate again |
