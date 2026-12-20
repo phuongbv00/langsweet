@@ -100,6 +100,18 @@ impl Feature for ScreenshotFeature {
             false
         }
     }
+
+    fn on_settings_changed(&self, app: &AppHandle, previous: &Settings, current: &Settings) {
+        // Cached translations came from the previous model: only this feature's endpoint counts.
+        if previous.features.screenshot.endpoint != current.features.screenshot.endpoint {
+            app.state::<ScreenshotState>().cache.lock().unwrap().clear();
+        }
+    }
+}
+
+fn own_provider_name(app: &AppHandle) -> String {
+    let endpoint = app.state::<SettingsState>().get().features.screenshot.endpoint;
+    app::llm::provider(app, &endpoint).display_name()
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -268,7 +280,7 @@ fn open_capture(app: &AppHandle, png: Vec<u8>, cursor: Option<PhysicalPosition<i
             status: Status::Recognizing,
             image_width: width,
             image_height: height,
-            provider_name: app::current_provider(app).display_name(),
+            provider_name: own_provider_name(app),
             ..Default::default()
         },
     );
@@ -405,7 +417,8 @@ pub fn start_translation(app: &AppHandle, target_override: Option<String>) {
         TranslationTarget::Auto { .. } => None,
     };
     let key = target_key(&target);
-    let provider = app::current_provider(app);
+    let endpoint = settings.features.screenshot.endpoint.clone();
+    let provider = app::llm::provider(app, &endpoint);
 
     // Fill what needs no request; collect the rest, each distinct text once.
     let mut pending: Vec<String> = Vec::new();
@@ -529,7 +542,7 @@ pub fn start_translation(app: &AppHandle, target_override: Option<String>) {
         }
         if let Some(error) = failure {
             view.status = Status::Error;
-            view.needs_settings = error.needs_settings() || app::missing_claude_key(&app);
+            view.needs_settings = error.needs_settings() || app::llm::missing_claude_key(&app, &endpoint);
             view.error = Some(error.to_string());
             state.publish(&app, view);
             return;

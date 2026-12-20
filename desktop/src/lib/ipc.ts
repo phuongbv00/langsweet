@@ -10,18 +10,42 @@ export type ProviderKind = "claude" | "openAICompatible"
 
 export type ThemePreference = "system" | "light" | "dark"
 
+/** A key in the shared registry (app/llm.rs `CredentialMeta`). The secret is in the OS keychain. */
+export type CredentialMeta = { id: string; label: string; kind: ProviderKind }
+
+/** `app_credentials` entry: the registry plus where each key is used. */
+export type CredentialInfo = CredentialMeta & {
+  builtin: boolean
+  /** Feature titles, e.g. ["Selection", "Screenshot"]. */
+  usedBy: string[]
+  hasSecret: boolean
+}
+
+/** Where a feature sends its requests (app/llm.rs `LlmEndpoint`); each feature owns its own. */
+export type LlmEndpoint = {
+  kind: ProviderKind
+  /** OpenAI-compatible only. */
+  baseURL: string
+  model: string
+  /** Credential id; null sends no key. */
+  credential: string | null
+}
+
 export type Settings = {
   version: number
   general: { primaryLanguage: string; theme: ThemePreference }
+  /** Legacy (settings v1) shared provider: kept for downgrades, never read. Do not use. */
   provider: {
     kind: ProviderKind
     claudeModel: string
     openAIBaseURL: string
     openAIModel: string
   }
+  /** Owned by the backend: change it with the `app.credential*` calls, not `updateSettings`. */
+  credentials: CredentialMeta[]
   features: {
-    selection: { hotkey: string }
-    screenshot: { hotkey: string }
+    selection: { hotkey: string; endpoint: LlmEndpoint }
+    screenshot: { hotkey: string; endpoint: LlmEndpoint }
   }
 }
 
@@ -30,6 +54,8 @@ export type Catalog = {
   claudePresets: { id: string; label: string }[]
   defaultSettings: Settings
   openAIDefaultBaseURL: string
+  claudeDefaultModel: string
+  openAIDefaultModel: string
 }
 
 export type PlatformInfo = {
@@ -53,9 +79,15 @@ export const app = {
   platform: () => invoke<PlatformInfo>("app_platform"),
   getSettings: () => invoke<Settings>("app_get_settings"),
   updateSettings: (settings: Settings) => invoke<Settings>("app_update_settings", { settings }),
-  getApiKey: (kind: ProviderKind) => invoke<string>("app_get_api_key", { kind }),
-  setApiKey: (kind: ProviderKind, key: string) => invoke<void>("app_set_api_key", { kind, key }),
-  testConnection: () => invoke<string>("app_test_connection"),
+  credentials: () => invoke<CredentialInfo[]>("app_credentials"),
+  credentialUsage: (id: string) => invoke<string[]>("app_credential_usage", { id }),
+  addCredential: (label: string, kind: ProviderKind) => invoke<CredentialMeta>("app_credential_add", { label, kind }),
+  /** Refused for built-in keys and while a feature uses the key. */
+  removeCredential: (id: string) => invoke<void>("app_credential_remove", { id }),
+  getCredentialSecret: (id: string) => invoke<string>("app_credential_get_secret", { id }),
+  /** Shared: changes the key of every feature that uses this credential. */
+  setCredentialSecret: (id: string, secret: string) => invoke<void>("app_credential_set_secret", { id, secret }),
+  testConnection: (endpoint: LlmEndpoint) => invoke<string>("app_test_connection", { endpoint }),
   openSettings: () => invoke<void>("app_open_settings"),
   openAccessibilitySettings: () => invoke<void>("app_open_accessibility_settings"),
   onSettingsChanged: (handler: (settings: Settings) => void): Promise<UnlistenFn> =>

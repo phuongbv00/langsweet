@@ -3,7 +3,8 @@
 //! (`<id>://…`). The shell only iterates over [`all`].
 //!
 //! Adding a feature (e.g. live meeting translation) = a new module here implementing
-//! [`Feature`], a settings section in `app::settings::FeatureSettings`, its commands in
+//! [`Feature`], a settings section in `app::settings::FeatureSettings` (with its own
+//! `LlmEndpoint`s, listed in `FeatureSettings::endpoints`), its commands in
 //! `lib.rs`, and its windows in the frontend. Existing features stay untouched.
 
 pub mod screenshot;
@@ -52,6 +53,12 @@ pub trait Feature: Send + Sync {
     /// Command-line flags, at launch or forwarded from a second instance.
     /// Returns true when the flags were for this feature.
     fn on_cli(&self, app: &AppHandle, args: &[String]) -> bool;
+
+    /// Settings were saved. A feature must react only to changes in its own section of
+    /// `features` (or in `general`), never to another feature's: e.g. a new screenshot model
+    /// must not cancel a selection translation in flight. Shortcuts are re-registered by the
+    /// shell when any accelerator changes.
+    fn on_settings_changed(&self, _app: &AppHandle, _previous: &Settings, _current: &Settings) {}
 }
 
 pub fn all() -> &'static [Arc<dyn Feature>] {

@@ -9,12 +9,12 @@ import { featureSettingsSections, type SettingsSection } from "@/features/regist
 import { cn } from "@/lib/utils"
 import { useSettings } from "./context"
 import { GeneralSettings } from "./GeneralSettings"
-import { ProviderSettings } from "./ProviderSettings"
+import { ApiKeysSettings } from "./ApiKeysSettings"
 
 const groups: SettingsSection[][] = [
   [
     { id: "general", title: "General", icon: Settings2, Component: GeneralSettings },
-    { id: "provider", title: "Provider", icon: KeyRound, Component: ProviderSettings },
+    { id: "keys", title: "API keys", icon: KeyRound, Component: ApiKeysSettings },
   ],
   featureSettingsSections,
 ]

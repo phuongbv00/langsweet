@@ -34,14 +34,23 @@ There are three layers, and each one depends only on the layer below it:
    - `llm/`: a generic streaming `ChatProvider` trait (`ChatRequest` → `TextStream`) with `ClaudeProvider` and `OpenAICompatibleProvider`, sharing one SSE parser (`stream_sse`, `sse.rs`). Request building is kept as plain data (`HttpRequest`), so request shapes can be tested without the network. It contains nothing translation-specific, so later features can reuse it with multi-turn context.
    - `screenshot/`: OCR lines → paragraph blocks (`layout`), background/text colours and boldness sampled from the pixels (`color`), the `[n] text` request format and its streaming parser (`protocol`), and a translation cache. Only text is sent to the model, never the picture.
    - `translate/`: languages and on-device detection (`whatlang`), prompts, and `translate()`. That function streams `TranslateEvent::Delta`, and when the model answers in the source language it retries once, sending `TranslateEvent::Restart` first so the UI discards the text it already has.
-2. **`src-tauri/src/app/`** is the shell that every feature shares: settings (one JSON value in `settings.json` via tauri-plugin-store), `secrets` (API keys in the OS keychain via `keyring`, never in settings), tray, windows, global shortcuts, `Jobs` (background tasks keyed by feature, where starting a job aborts the previous job with the same key), and the `app_*` commands.
+2. **`src-tauri/src/app/`** is the shell that every feature shares: settings (one JSON value in `settings.json` via tauri-plugin-store), `secrets` (API keys in the OS keychain via `keyring`, never in settings), `llm` (endpoints and the credential registry, below), tray, windows, global shortcuts, `Jobs` (background tasks keyed by feature, where starting a job aborts the previous job with the same key), and the `app_*` commands.
 3. **`src-tauri/src/features/`** holds one module per feature, each implementing the `Feature` trait (`setup`, `shortcuts`, `tray_items`, `on_tray`, `on_cli`). The shell only iterates over `features::all()`. Today there are two features, `selection` and `screenshot` (macOS only for now). A planned "live meeting translation" feature should plug in the same way, without changes to `selection`.
+
+### LLM endpoints and API keys
+
+LLM settings are per feature; only the keys are shared.
+- `app::llm::LlmEndpoint { kind, baseURL, model, credential }` is a reusable type. Each feature owns its endpoint(s) inside its own settings section (`features.selection.endpoint`, …), lists them in `FeatureSettings::endpoints()` (used for "used by …"), and builds its provider with `app::llm::provider(app, &endpoint)` (and `missing_claude_key(app, &endpoint)`). A feature never reads another feature's section.
+- `Settings.credentials: Vec<CredentialMeta { id, label, kind }>` is the shared key registry: metadata only, the secret is in the keychain under account = `id` (`Secrets`, whose cache is shared). The built-in ids `claude-api-key` and `openai-api-key` are the accounts used before the registry existed; they are always listed first and cannot be removed. The registry is owned by the backend: `app_update_settings` ignores `credentials` (and the legacy `provider`) from the window; use `app_credential_add/remove/get_secret/set_secret/usage` and `app_credentials` (with `usedBy`). Removing a key a feature uses is refused. Changing a key's value changes it for every feature that uses it, so the UI names them and asks first.
+- `app_test_connection(endpoint)` tests the endpoint as shown in Settings. The shared UI is `src/windows/settings/EndpointSettings.tsx` (`<EndpointSettings featureId=… />` in the feature's tab, plus an entry in `src/features/endpoints.ts`) and the API keys tab.
+- Settings version 2 introduced this. A v1 file (one shared `provider`) is upgraded on load by copying `provider` into every feature's endpoint (same kind, base URL, model, credential = the old account) and saving at once, so it happens once. The `provider` field is still written, unchanged, but never read after that, so an older version still works after a downgrade (it drops the v2 fields when it saves, and the next upgrade copies again).
+- After a save, the shell re-registers shortcuts only if an accelerator changed, then calls `Feature::on_settings_changed(previous, current)`; a feature reacts only to its own section (screenshot clears its translation cache when its endpoint changes), so e.g. a new screenshot model never cancels a selection translation.
 
 ### Adding or changing a feature
 
 A feature owns its commands, named with a prefix (`selection_*`), and its events (`selection://…`). Wiring one touches these places:
 - the module in `features/` and an entry in `features::all()`
-- a settings section under `app::settings::FeatureSettings`
+- a settings section under `app::settings::FeatureSettings`, with its own `LlmEndpoint` if it calls a model (listed in `FeatureSettings::endpoints()` and `src/features/endpoints.ts`)
 - its commands in the `generate_handler!` list in `src-tauri/src/lib.rs`
 - frontend: a window entry in `vite.config.ts` `rollupOptions.input` plus a root `*.html`, a Settings tab in `src/features/registry.ts`, and window labels/permissions in `src-tauri/capabilities/*.json`
 
@@ -49,7 +58,7 @@ A feature owns its commands, named with a prefix (`selection_*`), and its events
 
 - `src/lib/ipc.ts` is the single typed wrapper around every command and event. Its TS types mirror the serde structs by hand (`app/settings.rs`, `app/commands.rs`, `features/*/mod.rs`, which use `rename_all = "camelCase"`), so any change to a Rust struct must be made in `ipc.ts` too.
 - The backend owns all state. For example, the selection feature emits the whole `TranslationView` on every update rather than deltas, and windows load the current state with a `*_state` command and then listen for events.
-- Every settings struct uses `#[serde(default)]`, so files written by older versions still load. `Settings.version` is `CURRENT_VERSION`.
+- Every settings struct uses `#[serde(default)]`, so files written by older versions still load. `Settings.version` is `CURRENT_VERSION` (2); upgrades of older files happen once, in `settings::parse`, and are saved right away by `settings::load`.
 
 ### Selection flow and per-OS code
 

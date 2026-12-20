@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { screenshot, type ScreenshotSupport, shortcuts, type ShortcutStatus } from "@/lib/ipc"
 import { Badge, Row, Section } from "@/windows/settings/layout"
 import { useSettings } from "@/windows/settings/context"
+import { EndpointSettings } from "@/windows/settings/EndpointSettings"
 import type { SettingsSection } from "../registry"
 import { HotkeyRecorder } from "../selection/HotkeyRecorder"
 
@@ -71,6 +72,8 @@ function ScreenshotSettings() {
           />
         </Row>
       </Section>
+
+      <EndpointSettings featureId="screenshot" />
 
       {support && (
         <Section title="Permission">

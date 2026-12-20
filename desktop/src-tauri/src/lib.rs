@@ -1,9 +1,9 @@
 mod app;
 mod features;
 
-use tauri::{AppHandle, Manager, RunEvent};
+use tauri::{AppHandle, RunEvent};
 
-use app::settings::{ProviderKind, SettingsState};
+use app::settings::SettingsState;
 use app::{Http, jobs::Jobs, secrets::Secrets, shortcuts::ShortcutsState};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -28,8 +28,12 @@ pub fn run() {
             app::commands::app_platform,
             app::commands::app_get_settings,
             app::commands::app_update_settings,
-            app::commands::app_get_api_key,
-            app::commands::app_set_api_key,
+            app::commands::app_credentials,
+            app::commands::app_credential_usage,
+            app::commands::app_credential_add,
+            app::commands::app_credential_remove,
+            app::commands::app_credential_get_secret,
+            app::commands::app_credential_set_secret,
             app::commands::app_test_connection,
             app::commands::app_open_settings,
             app::commands::app_open_accessibility_settings,
@@ -66,11 +70,12 @@ pub fn run() {
                 app::request_accessibility();
             }
             let args: Vec<String> = std::env::args().collect();
-            if !handle_cli(&handle, &args, false) && settings.provider.kind == ProviderKind::Claude {
+            if !handle_cli(&handle, &args, false) {
                 // Off the main thread: the credential store may show an access prompt.
                 let handle = handle.clone();
                 std::thread::spawn(move || {
-                    if handle.state::<Secrets>().get(ProviderKind::Claude.key_account()).is_empty() {
+                    let endpoints = settings.features.endpoints();
+                    if endpoints.iter().any(|u| app::llm::missing_claude_key(&handle, u.endpoint)) {
                         app::windows::open_settings(&handle); // first run: ask for the API key
                     }
                 });

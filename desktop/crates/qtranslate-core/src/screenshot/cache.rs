@@ -18,6 +18,11 @@ impl TranslationCache {
         self.entries.get(&(target.to_string(), text.to_string()))
     }
 
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.order.clear();
+    }
+
     pub fn insert(&mut self, target: &str, text: &str, translation: &str) {
         let key = (target.to_string(), text.to_string());
         if self.entries.insert(key.clone(), translation.to_string()).is_none() {
