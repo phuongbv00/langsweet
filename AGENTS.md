@@ -36,22 +36,29 @@ The version is in three files: `desktop/package.json`, `desktop/src-tauri/Cargo.
 
 ### Releasing
 
-A release ships the version that is on `main`:
+A release ships the version that is already on `main` (every fix or feature bumped it, see Versioning); it never bumps the version itself. The tag must match that version, since the installers are named after it. With `V` set to it, e.g. `V=0.1.0`:
 
-1. Update the README "Install" section: its download table and commands name the files of one version (`LangSweet_X.Y.Z_aarch64.dmg`, …), so replace the old version there. Commit, push `main`, and wait for its CI run to pass.
-2. Tag that commit and push the tag:
+1. **README.** The "Install" section names the files of one version (`LangSweet_${V}_aarch64.dmg`, …) in its download table and commands: replace the previous version there. This is a docs commit, so no version bump. Push `main`.
+2. **Wait for `main` to pass CI** (test and the five builds), and tag only a commit that passed:
    ```bash
-   git tag -a vX.Y.Z -m "LangSweet X.Y.Z"
-   git push origin vX.Y.Z
+   gh run watch "$(gh run list --branch main -L 1 --json databaseId --jq '.[0].databaseId')" --exit-status
    ```
-3. Right away, create the draft release yourself:
+3. **Tag the commit, push the tag, and create the draft release right away:**
    ```bash
-   gh release create vX.Y.Z --draft --verify-tag --title "LangSweet vX.Y.Z" --notes ""
+   git tag -a "v$V" -m "LangSweet $V"
+   git push origin "v$V"
+   gh release create "v$V" --draft --verify-tag --title "LangSweet v$V" --notes ""
    ```
-   Do not leave this to CI: tauri-action's own attempt to create the release has been refused ("Resource not accessible by integration") although the job had `contents: write`, for a cause not found. When a draft for the tag exists, tauri-action finds it and only uploads the installers, which works.
-4. CI builds the five targets and uploads 11 files (`.dmg`, `.app.tar.gz`, `-setup.exe` ×2, `.msi`, `.AppImage` ×2, `.deb` ×2, `.rpm` ×2). The `publish` job then publishes the draft, which becomes the latest release. If a build fails, nothing is published: fix it, or re-run with `gh run rerun <run-id> --failed`, and `publish` runs again.
+   Create the draft yourself, not CI. tauri-action has been refused when it tried to create a release ("Resource not accessible by integration") although the job had `contents: write`, and the cause was not found. When a draft for the tag already exists, tauri-action finds it and only uploads the installers, which works.
+4. **Watch the tag's run.** CI builds the five targets and uploads 11 files to the draft (`.dmg`, `.app.tar.gz`, `-setup.exe` ×2, `.msi`, `.AppImage` ×2, `.deb` ×2, `.rpm` ×2). The `publish` job then publishes it, and it becomes the latest release:
+   ```bash
+   gh run watch "$(gh run list --branch "v$V" -L 1 --json databaseId --jq '.[0].databaseId')" --exit-status
+   gh release view "v$V" --json isDraft,assets --jq '"draft=\(.isDraft) files=\(.assets|length)"'   # draft=false files=11
+   ```
+   If a build fails, nothing is published: re-run it with `gh run rerun <run-id> --failed` (then `publish` runs again), or fix the cause on `main`, delete the draft and the tag (`gh release delete "v$V" --cleanup-tag -y`), bump the patch version, and release that one.
+5. **Check the README links**: each download link in the "Install" section should now answer 200.
 
-Pushing needs a GitHub account with write access to `phuongbv00/langsweet` (`gh auth status` shows which account is active; `gh auth switch` changes it).
+Pushing and `gh` need a GitHub account with write access to `phuongbv00/langsweet` (`gh auth status` shows which account is active; `gh auth switch` changes it).
 
 The bundle identifier `io.github.phuongbv00.langsweet` (`tauri.conf.json`) is also the keychain service in `app/secrets.rs`; changing it moves the settings file and loses stored API keys.
 
