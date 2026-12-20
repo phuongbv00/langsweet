@@ -236,8 +236,7 @@ pub fn start_translation(app: &AppHandle, target_override: Option<String>) {
 
     let settings = app.state::<SettingsState>().get();
     let target = effective_target(session.source.as_ref(), &settings, target_override.as_deref());
-    let endpoint = settings.features.selection.endpoint.clone();
-    let provider = app::llm::provider(app, &endpoint);
+    let provider = app::llm::provider(app, &settings, &settings.features.selection.llm);
     let base = TranslationView {
         session_id: session.id,
         status: Status::Loading,
@@ -273,7 +272,7 @@ pub fn start_translation(app: &AppHandle, target_override: Option<String>) {
                 Ok(TranslateEvent::Restart) => view.text.clear(),
                 Err(error) => {
                     view.status = Status::Error;
-                    view.needs_settings = error.needs_settings() || app::llm::missing_claude_key(&app, &endpoint);
+                    view.needs_settings = error.needs_settings() || app::llm::missing_claude_key(&app, &settings, &settings.features.selection.llm);
                     view.error = Some(error.to_string());
                     state.publish(&app, view);
                     return;
@@ -341,7 +340,7 @@ fn show_preview(app: &AppHandle) {
 1. Hoàn thiện trước ngày 23/12\n\
 2. Nếu dời triển khai sang năm sau thì revert"
                 .into(),
-            provider_name: app::llm::provider(app, &settings.features.selection.endpoint).display_name(),
+            provider_name: app::llm::provider(app, &settings, &settings.features.selection.llm).display_name(),
             source_label: source.map(|l| l.display_name).unwrap_or_else(|| "Auto-detect".into()),
             target_label: target_label(&target),
             ..Default::default()

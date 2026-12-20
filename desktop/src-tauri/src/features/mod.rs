@@ -4,7 +4,7 @@
 //!
 //! Adding a feature (e.g. live meeting translation) = a new module here implementing
 //! [`Feature`], a settings section in `app::settings::FeatureSettings` (with its own
-//! `LlmEndpoint`s, listed in `FeatureSettings::endpoints`), its commands in
+//! `LlmChoice`s, listed in `FeatureSettings::llm_choices`), its commands in
 //! `lib.rs`, and its windows in the frontend. Existing features stay untouched.
 
 pub mod screenshot;

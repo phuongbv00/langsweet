@@ -102,16 +102,17 @@ impl Feature for ScreenshotFeature {
     }
 
     fn on_settings_changed(&self, app: &AppHandle, previous: &Settings, current: &Settings) {
-        // Cached translations came from the previous model: only this feature's endpoint counts.
-        if previous.features.screenshot.endpoint != current.features.screenshot.endpoint {
+        // Cached translations came from the previous model: only this feature's choice counts.
+        let own = |s: &Settings| (s.features.screenshot.llm.clone(), s.profile_of(&s.features.screenshot.llm).cloned());
+        if own(previous) != own(current) {
             app.state::<ScreenshotState>().cache.lock().unwrap().clear();
         }
     }
 }
 
 fn own_provider_name(app: &AppHandle) -> String {
-    let endpoint = app.state::<SettingsState>().get().features.screenshot.endpoint;
-    app::llm::provider(app, &endpoint).display_name()
+    let settings = app.state::<SettingsState>().get();
+    app::llm::provider(app, &settings, &settings.features.screenshot.llm).display_name()
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -417,8 +418,7 @@ pub fn start_translation(app: &AppHandle, target_override: Option<String>) {
         TranslationTarget::Auto { .. } => None,
     };
     let key = target_key(&target);
-    let endpoint = settings.features.screenshot.endpoint.clone();
-    let provider = app::llm::provider(app, &endpoint);
+    let provider = app::llm::provider(app, &settings, &settings.features.screenshot.llm);
 
     // Fill what needs no request; collect the rest, each distinct text once.
     let mut pending: Vec<String> = Vec::new();
@@ -542,7 +542,7 @@ pub fn start_translation(app: &AppHandle, target_override: Option<String>) {
         }
         if let Some(error) = failure {
             view.status = Status::Error;
-            view.needs_settings = error.needs_settings() || app::llm::missing_claude_key(&app, &endpoint);
+            view.needs_settings = error.needs_settings() || app::llm::missing_claude_key(&app, &settings, &settings.features.screenshot.llm);
             view.error = Some(error.to_string());
             state.publish(&app, view);
             return;

@@ -28,12 +28,11 @@ pub fn run() {
             app::commands::app_platform,
             app::commands::app_get_settings,
             app::commands::app_update_settings,
-            app::commands::app_credentials,
-            app::commands::app_credential_usage,
-            app::commands::app_credential_add,
-            app::commands::app_credential_remove,
-            app::commands::app_credential_get_secret,
-            app::commands::app_credential_set_secret,
+            app::commands::app_profiles,
+            app::commands::app_profile_add,
+            app::commands::app_profile_remove,
+            app::commands::app_profile_get_key,
+            app::commands::app_profile_set_key,
             app::commands::app_test_connection,
             app::commands::app_open_settings,
             app::commands::app_open_accessibility_settings,
@@ -74,9 +73,9 @@ pub fn run() {
                 // Off the main thread: the credential store may show an access prompt.
                 let handle = handle.clone();
                 std::thread::spawn(move || {
-                    let endpoints = settings.features.endpoints();
-                    if endpoints.iter().any(|u| app::llm::missing_claude_key(&handle, u.endpoint)) {
-                        app::windows::open_settings(&handle); // first run: ask for the API key
+                    let choices = settings.features.llm_choices();
+                    if choices.iter().any(|u| app::llm::missing_claude_key(&handle, &settings, u.choice)) {
+                        app::windows::open_settings(&handle); // first run: ask for a profile / API key
                     }
                 });
             }

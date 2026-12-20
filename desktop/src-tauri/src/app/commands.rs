@@ -8,7 +8,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::features;
 
-use super::llm::{self, CredentialMeta, LlmEndpoint, ProviderKind};
+use super::llm::{self, LlmChoice, Profile};
 use super::secrets::Secrets;
 use super::settings::{self, Settings, SettingsState};
 use super::shortcuts::{self, ShortcutStatus, ShortcutsState};
@@ -68,112 +68,117 @@ pub fn app_get_settings(state: State<SettingsState>) -> Settings {
     state.get()
 }
 
-/// Saves the settings from the Settings window. The credential registry and the legacy
-/// provider are owned by the backend (see the `app_credential_*` commands), so the window
-/// cannot change them here. Each feature is then told about the change and reacts only to
-/// its own section.
+/// Saves the settings from the Settings window. Profiles can be edited this way but not
+/// added or removed (see the `app_profile_*` commands); see [`Settings::merged_from_window`].
+/// Each feature is then told about the change and reacts only to its own section.
 #[tauri::command]
-pub fn app_update_settings(app: AppHandle, mut settings: Settings) -> Result<Settings, String> {
-    let current = app.state::<SettingsState>().get();
-    settings.version = current.version;
-    settings.provider = current.provider;
-    settings.credentials = current.credentials;
-    let previous = settings::update(&app, settings.clone())?;
-    after_change(&app, &previous, &settings);
-    Ok(settings)
+pub fn app_update_settings(app: AppHandle, settings: Settings) -> Result<Settings, String> {
+    let settings = app.state::<SettingsState>().get().merged_from_window(settings);
+    save(&app, settings)
 }
 
-fn after_change(app: &AppHandle, previous: &Settings, settings: &Settings) {
+fn save(app: &AppHandle, settings: Settings) -> Result<Settings, String> {
+    let previous = settings::update(app, settings.clone())?;
     let accelerators = |s: &Settings| -> Vec<(&'static str, String)> {
         features::all().iter().flat_map(|f| f.shortcuts(s)).map(|spec| (spec.id, spec.accelerator)).collect()
     };
-    if accelerators(previous) != accelerators(settings) {
+    if accelerators(&previous) != accelerators(&settings) {
         shortcuts::register_all(app); // also refreshes the tray labels
     }
     for feature in features::all() {
-        feature.on_settings_changed(app, previous, settings);
+        feature.on_settings_changed(app, &previous, &settings);
     }
+    Ok(settings)
 }
 
-/// A credential of the registry, with the features whose endpoints use it.
+/// A profile, with the features that use it.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct CredentialInfo {
+pub struct ProfileInfo {
     #[serde(flatten)]
-    meta: CredentialMeta,
-    builtin: bool,
+    profile: Profile,
     /// Feature titles, e.g. ["Selection", "Screenshot"].
     used_by: Vec<&'static str>,
-    /// Whether a secret is stored (the value itself is fetched separately).
-    has_secret: bool,
+    /// Whether an API key is stored (the key itself is fetched separately).
+    has_key: bool,
 }
 
 #[tauri::command]
-pub fn app_credentials(state: State<SettingsState>, secrets: State<Secrets>) -> Vec<CredentialInfo> {
+pub fn app_profiles(state: State<SettingsState>, secrets: State<Secrets>) -> Vec<ProfileInfo> {
     let settings = state.get();
     settings
-        .credentials
+        .profiles
         .iter()
-        .map(|meta| CredentialInfo {
-            meta: meta.clone(),
-            builtin: CredentialMeta::is_builtin_id(&meta.id),
-            used_by: settings.credential_usage(&meta.id),
-            has_secret: !secrets.get(&meta.id).is_empty(),
+        .map(|profile| ProfileInfo {
+            profile: profile.clone(),
+            used_by: settings.profile_usage(&profile.id),
+            has_key: !secrets.get(&profile.id).is_empty(),
         })
         .collect()
 }
 
-/// The features using credential `id`.
+/// Adds a profile (its id is chosen here); `use_for` = a feature id that switches to it at
+/// once, when it was created from that feature's tab.
 #[tauri::command]
-pub fn app_credential_usage(id: String, state: State<SettingsState>) -> Vec<&'static str> {
-    state.get().credential_usage(&id)
+pub fn app_profile_add(app: AppHandle, profile: Profile, use_for: Option<String>) -> Result<Profile, String> {
+    let mut settings = app.state::<SettingsState>().get();
+    let profile = settings.add_profile(profile);
+    if let Some(feature) = use_for {
+        let kinds: Vec<_> = settings.profiles.iter().map(|p| (p.id.clone(), p.kind)).collect();
+        for (id, choice) in settings.features.llm_choices_mut() {
+            if id == feature {
+                let old_kind = kinds.iter().find(|(id, _)| Some(id) == choice.profile.as_ref()).map(|(_, kind)| *kind);
+                if old_kind != Some(profile.kind) {
+                    choice.model.clear(); // a model of the other service: back to the default
+                }
+                choice.profile = Some(profile.id.clone());
+            }
+        }
+    }
+    save(&app, settings)?;
+    Ok(profile)
 }
 
+/// Refused while a feature uses the profile; the error says which.
 #[tauri::command]
-pub fn app_credential_add(app: AppHandle, label: String, kind: ProviderKind) -> Result<CredentialMeta, String> {
+pub fn app_profile_remove(app: AppHandle, id: String, secrets: State<Secrets>) -> Result<(), String> {
     let mut settings = app.state::<SettingsState>().get();
-    let credential = settings.add_credential(&label, kind);
-    let previous = settings::update(&app, settings.clone())?;
-    after_change(&app, &previous, &settings);
-    Ok(credential)
-}
-
-/// Refused for built-in keys and while a feature uses the key; the error says which.
-#[tauri::command]
-pub fn app_credential_remove(app: AppHandle, id: String, secrets: State<Secrets>) -> Result<(), String> {
-    let mut settings = app.state::<SettingsState>().get();
-    settings.remove_credential(&id)?;
-    secrets.set(&id, "")?;
-    let previous = settings::update(&app, settings.clone())?;
-    after_change(&app, &previous, &settings);
+    settings.remove_profile(&id)?;
+    save(&app, settings)?;
+    if let Err(error) = secrets.set(&id, "") {
+        log::warn!("could not delete the key of profile {id}: {error}");
+    }
     Ok(())
 }
 
 fn known(state: &SettingsState, id: &str) -> Result<(), String> {
-    match state.get().credentials.iter().any(|c| c.id == id) {
+    match state.get().profiles.iter().any(|p| p.id == id) {
         true => Ok(()),
-        false => Err("No such key.".into()),
+        false => Err("No such profile.".into()),
     }
 }
 
 #[tauri::command]
-pub fn app_credential_get_secret(id: String, state: State<SettingsState>, secrets: State<Secrets>) -> Result<String, String> {
+pub fn app_profile_get_key(id: String, state: State<SettingsState>, secrets: State<Secrets>) -> Result<String, String> {
     known(&state, &id)?;
     Ok(secrets.get(&id))
 }
 
-/// Changes the key for every feature that uses credential `id` (the UI confirms that first).
+/// Changes the key of every feature that uses profile `id` (the UI says so first).
 #[tauri::command]
-pub fn app_credential_set_secret(id: String, secret: String, state: State<SettingsState>, secrets: State<Secrets>) -> Result<(), String> {
+pub fn app_profile_set_key(id: String, key: String, state: State<SettingsState>, secrets: State<Secrets>) -> Result<(), String> {
     known(&state, &id)?;
-    secrets.set(&id, &secret)
+    secrets.set(&id, &key)
 }
 
-/// Sends a tiny request to `endpoint` (a feature's endpoint as currently shown in Settings,
-/// saved or not); returns the model's reply.
+/// Sends a tiny request with `choice` (a profile and a model, saved or not); returns the reply.
 #[tauri::command]
-pub async fn app_test_connection(app: AppHandle, endpoint: LlmEndpoint) -> Result<String, String> {
-    let provider = llm::provider(&app, &endpoint);
+pub async fn app_test_connection(app: AppHandle, choice: LlmChoice) -> Result<String, String> {
+    let settings = app.state::<SettingsState>().get();
+    if settings.profile_of(&choice).is_none() {
+        return Err("Pick a profile first.".into());
+    }
+    let provider = llm::provider(&app, &settings, &choice);
     let reply = complete(provider.as_ref(), ChatRequest::single("Reply with exactly the word OK.", "ping"))
         .await
         .map_err(|e| e.to_string())?;

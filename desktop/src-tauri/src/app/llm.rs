@@ -1,22 +1,25 @@
-//! LLM endpoints and the shared credential registry.
+//! Provider profiles and each feature's model choice.
 //!
-//! Every feature owns its own [`LlmEndpoint`]s in its settings section (service, model,
-//! base URL, which credential) and builds its provider from them with [`provider`], so
-//! changing one feature's model or key never affects another feature. Only the secrets are
-//! shared: a [`CredentialMeta`] in `Settings.credentials` names a keychain entry (account =
-//! its id, see [`super::secrets`]), and any number of endpoints may point at it.
+//! A [`Profile`] is a provider account: service, base URL, and an API key (in the OS keychain
+//! under account = the profile id, see [`super::secrets`]). Profiles are shared: they are
+//! managed in their own Settings tab, and any number of features may use one.
+//!
+//! Every feature owns its own [`LlmChoice`] in its settings section: which profile, and which
+//! model. So changing one feature's model or profile never affects another feature; editing a
+//! profile (its key, base URL…) affects every feature that uses it, which the UI points out.
 
 use std::sync::Arc;
 
-use qtranslate_core::llm::{ChatProvider, ClaudeProvider, OpenAICompatibleProvider, ProviderConfig, build_provider};
+use qtranslate_core::llm::{ChatProvider, OpenAICompatibleProvider, ProviderConfig, build_provider};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
 use super::Http;
 use super::secrets::Secrets;
+use super::settings::Settings;
 
-/// Id of a credential, also its keychain account.
-pub type CredentialId = String;
+/// Id of a profile, also the keychain account of its API key.
+pub type ProfileId = String;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,107 +31,91 @@ pub enum ProviderKind {
 }
 
 impl ProviderKind {
-    /// The built-in credential of this kind. These are the keychain accounts used before
-    /// credentials existed, so keys saved by older versions keep working untouched.
-    pub fn builtin_credential(self) -> &'static str {
+    /// The keychain account settings v1 kept this provider's key in. Profiles created by the
+    /// v1 upgrade use it as their id, so those keys keep working untouched.
+    pub fn legacy_key_account(self) -> &'static str {
         match self {
             Self::Claude => "claude-api-key",
             Self::OpenAICompatible => "openai-api-key",
         }
     }
 
-    pub fn default_model(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Claude => ClaudeProvider::DEFAULT_MODEL,
-            Self::OpenAICompatible => OpenAICompatibleProvider::DEFAULT_MODEL,
+            Self::Claude => "Claude",
+            Self::OpenAICompatible => "OpenAI-compatible",
         }
     }
 }
 
-/// One API key in the registry. Only metadata: the secret is in the OS keychain.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CredentialMeta {
-    pub id: CredentialId,
-    pub label: String,
-    pub kind: ProviderKind,
-}
-
-impl CredentialMeta {
-    pub fn builtins() -> Vec<CredentialMeta> {
-        vec![
-            CredentialMeta {
-                id: ProviderKind::Claude.builtin_credential().into(),
-                label: "Claude".into(),
-                kind: ProviderKind::Claude,
-            },
-            CredentialMeta {
-                id: ProviderKind::OpenAICompatible.builtin_credential().into(),
-                label: "OpenAI-compatible".into(),
-                kind: ProviderKind::OpenAICompatible,
-            },
-        ]
-    }
-
-    pub fn is_builtin_id(id: &str) -> bool {
-        Self::builtins().iter().any(|c| c.id == id)
-    }
-}
-
-/// Where a feature sends its requests. Reusable by any feature, which may own several.
+/// A provider account. Only metadata: the API key is in the OS keychain.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct LlmEndpoint {
+pub struct Profile {
+    pub id: ProfileId,
+    pub label: String,
     pub kind: ProviderKind,
-    /// Used by OpenAI-compatible servers only; kept when switching to Claude and back.
+    /// OpenAI-compatible servers only.
     #[serde(rename = "baseURL")]
     pub base_url: String,
-    pub model: String,
-    /// The registry entry holding the API key; `None` sends no key (e.g. a local server).
-    pub credential: Option<CredentialId>,
 }
 
-impl Default for LlmEndpoint {
+impl Default for Profile {
     fn default() -> Self {
-        Self::for_kind(ProviderKind::Claude)
-    }
-}
-
-impl LlmEndpoint {
-    pub fn for_kind(kind: ProviderKind) -> Self {
         Self {
-            kind,
+            id: String::new(),
+            label: String::new(),
+            kind: ProviderKind::Claude,
             base_url: OpenAICompatibleProvider::DEFAULT_BASE_URL.into(),
-            model: kind.default_model().into(),
-            credential: Some(kind.builtin_credential().into()),
-        }
-    }
-
-    pub fn config(&self) -> ProviderConfig {
-        match self.kind {
-            ProviderKind::Claude => ProviderConfig::Claude { model: self.model.clone() },
-            ProviderKind::OpenAICompatible => {
-                ProviderConfig::OpenAICompatible { base_url: self.base_url.clone(), model: self.model.clone() }
-            }
         }
     }
 }
 
-fn key(app: &AppHandle, endpoint: &LlmEndpoint) -> String {
-    match &endpoint.credential {
-        Some(id) => app.state::<Secrets>().get(id),
-        None => String::new(),
+/// What a feature sends its requests to. Reusable by any feature, which may own several.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LlmChoice {
+    /// `None` until the user picks a profile.
+    pub profile: Option<ProfileId>,
+    /// Model id; empty = the provider's default.
+    pub model: String,
+}
+
+impl Settings {
+    /// The profile `choice` points to, if it (still) exists.
+    pub fn profile_of(&self, choice: &LlmChoice) -> Option<&Profile> {
+        let id = choice.profile.as_deref()?;
+        self.profiles.iter().find(|p| p.id == id)
     }
 }
 
-/// The provider for `endpoint`, with its key from the credential store.
-pub fn provider(app: &AppHandle, endpoint: &LlmEndpoint) -> Arc<dyn ChatProvider> {
-    build_provider(&endpoint.config(), &key(app, endpoint), app.state::<Http>().0.clone())
+/// The provider settings for `choice`; without a profile, Claude (which then reports a
+/// missing key that points to Settings).
+pub fn config(profile: Option<&Profile>, model: &str) -> ProviderConfig {
+    match profile {
+        Some(Profile { kind: ProviderKind::OpenAICompatible, base_url, .. }) => {
+            ProviderConfig::OpenAICompatible { base_url: base_url.clone(), model: model.into() }
+        }
+        _ => ProviderConfig::Claude { model: model.into() },
+    }
 }
 
-/// Whether `endpoint` is Claude without an API key (the error then points to Settings).
-pub fn missing_claude_key(app: &AppHandle, endpoint: &LlmEndpoint) -> bool {
-    endpoint.kind == ProviderKind::Claude && key(app, endpoint).is_empty()
+fn key(app: &AppHandle, profile: Option<&Profile>) -> String {
+    profile.map(|p| app.state::<Secrets>().get(&p.id)).unwrap_or_default()
+}
+
+/// The provider a feature uses, with the key of its profile.
+pub fn provider(app: &AppHandle, settings: &Settings, choice: &LlmChoice) -> Arc<dyn ChatProvider> {
+    let profile = settings.profile_of(choice);
+    build_provider(&config(profile, &choice.model), &key(app, profile), app.state::<Http>().0.clone())
+}
+
+/// Whether `choice` has no profile, or a Claude profile without an API key (errors then point to Settings).
+pub fn missing_claude_key(app: &AppHandle, settings: &Settings, choice: &LlmChoice) -> bool {
+    match settings.profile_of(choice) {
+        None => true,
+        Some(profile) => profile.kind == ProviderKind::Claude && key(app, Some(profile)).is_empty(),
+    }
 }
 
 #[cfg(test)]
@@ -136,26 +123,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builtin_credentials_are_the_old_keychain_accounts() {
-        let ids: Vec<String> = CredentialMeta::builtins().into_iter().map(|c| c.id).collect();
-        assert_eq!(ids, ["claude-api-key", "openai-api-key"]);
-        assert!(CredentialMeta::is_builtin_id("claude-api-key"));
-        assert!(!CredentialMeta::is_builtin_id("credential-1"));
+    fn config_follows_the_profile() {
+        let mut profile = Profile { id: "p".into(), label: "Local".into(), ..Default::default() };
+        assert_eq!(config(Some(&profile), "claude-opus-5-5"), ProviderConfig::Claude { model: "claude-opus-5-5".into() });
+        profile.kind = ProviderKind::OpenAICompatible;
+        profile.base_url = "http://localhost:11434/v1".into();
+        assert_eq!(
+            config(Some(&profile), "llama3"),
+            ProviderConfig::OpenAICompatible { base_url: "http://localhost:11434/v1".into(), model: "llama3".into() }
+        );
+        assert_eq!(config(None, ""), ProviderConfig::Claude { model: String::new() });
     }
 
     #[test]
-    fn endpoint_config_and_json_shape() {
-        let mut endpoint = LlmEndpoint::default();
-        assert_eq!(endpoint.config(), ProviderConfig::Claude { model: "claude-haiku-5-5".into() });
-        endpoint.kind = ProviderKind::OpenAICompatible;
-        endpoint.model = "llama3".into();
-        assert_eq!(
-            endpoint.config(),
-            ProviderConfig::OpenAICompatible { base_url: "https://api.openai.com/v1".into(), model: "llama3".into() }
-        );
-        let value = serde_json::to_value(&endpoint).unwrap();
+    fn json_shape() {
+        let profile = Profile { id: "p".into(), label: "L".into(), kind: ProviderKind::OpenAICompatible, ..Default::default() };
+        let value = serde_json::to_value(&profile).unwrap();
         assert_eq!(value["kind"], "openAICompatible");
         assert_eq!(value["baseURL"], "https://api.openai.com/v1");
-        assert_eq!(value["credential"], "claude-api-key");
+        let choice = serde_json::to_value(LlmChoice { profile: Some("p".into()), model: "m".into() }).unwrap();
+        assert_eq!(choice, serde_json::json!({ "profile": "p", "model": "m" }));
     }
 }

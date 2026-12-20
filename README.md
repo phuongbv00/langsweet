@@ -4,7 +4,7 @@ A desktop translator for **macOS, Windows and Linux**: **select text in any app 
 
 - Works with a **Claude API key** (default `claude-haiku-5-5`: fast and cheap; switch to Sonnet 5.5 / Opus 5.5 or enter any model ID).
 - Or any **OpenAI-compatible** server: OpenAI, OpenRouter, Ollama, LM Studio…
-- Each feature (Selection, Screenshot) has its own service, model and key: e.g. a cheap model for selections and a stronger one for screenshots. API keys live in one list (Settings → API keys) and can be shared; changing a shared key asks first and says which features use it.
+- Provider **profiles** (service, base URL, API key) are managed in Settings → Profiles. Each feature (Selection, Screenshot) picks a profile and its own model, e.g. a cheap model for selections and a stronger one for screenshots, or a separate key per feature.
 - Automatic language detection: foreign text → your language (Vietnamese by default), text already in your language → English. Change it in Settings, or pick a target language right in the popup.
 - Single words come with pronunciation, part of speech, meanings and examples.
 - Markdown in the translation is rendered; Copy keeps the raw Markdown.
@@ -28,9 +28,9 @@ Intel Macs are not built by CI; build from source on one.
 
 The builds are not signed with an Apple Developer ID or a Windows code-signing certificate yet, so macOS and Windows warn before the first launch: see [Opening an unsigned build](#opening-an-unsigned-build).
 
-On first launch Settings opens → **API keys** → paste your Claude key (it is used by every feature by default) → then **Selection** → **Test connection**. Each feature tab sets its own service, model and key.
+On first launch Settings opens on **Profiles** → add a profile → paste your API key. In the **Selection** (and **Screenshot**) tab, pick that profile and **Test connection**; "Add profile" there takes you to Profiles too.
 
-Upgrading from 0.4 or earlier keeps everything as it was: each feature starts with a copy of the old Provider settings and the same stored keys, and from then on they are set independently.
+Upgrading from 0.4 or earlier keeps everything as it was: the old Claude and OpenAI-compatible settings become two profiles with the same stored keys, and every feature uses the one you had selected, with the same model. From then on each feature's model is set independently.
 
 ### macOS
 macOS 13+. macOS asks for **Accessibility** access: enable qTranslate in System Settings → Privacy & Security → Accessibility (needed to read the selected text).

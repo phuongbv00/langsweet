@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import { shortcuts, type ShortcutStatus } from "@/lib/ipc"
 import { Badge, Row, Section } from "@/windows/settings/layout"
 import { useSettings } from "@/windows/settings/context"
-import { EndpointSettings } from "@/windows/settings/EndpointSettings"
+import { ModelSettings } from "@/windows/settings/ModelSettings"
 import type { SettingsSection } from "../registry"
 import { HotkeyRecorder } from "./HotkeyRecorder"
 
@@ -48,7 +48,7 @@ function SelectionSettings() {
         </Row>
       </Section>
 
-      <EndpointSettings featureId="selection" />
+      <ModelSettings featureId="selection" />
 
       {platform.os === "linux" && (
         <Section title="Linux">
