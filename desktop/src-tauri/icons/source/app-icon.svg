@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- LangSweet app icon: a pink "A" bubble and a mint "文" bubble on cream. The letters are
+       Noto Sans SC Medium (SIL Open Font License) converted to outlines, so rendering does not
+       depend on installed fonts. Regenerate the icons with
+       `npx tauri icon src-tauri/icons/source/app-icon.svg` from desktop/. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#FFF1E4"/>
+  <rect x="236" y="276" width="340" height="280" rx="84" fill="#FF6F96"/>
+  <path d="M300 536 L280 636 L392 548 Z" fill="#FF6F96" stroke="#FF6F96" stroke-width="20" stroke-linejoin="round"/>
+  <path d="M346.3 476H369.1L381 435.9H430.2L442.1 476H465.7L418.9 334.5H393.1ZM386.4 418.2 392 399.2C396.6 383.8 401 368.3 405.2 352.2H406C410.4 368.1 414.6 383.8 419.2 399.2L424.8 418.2Z" fill="#FFFFFF"/>
+  <rect x="452" y="472" width="340" height="280" rx="84" fill="#3FC9A8" stroke="#FFF1E4" stroke-width="24"/>
+  <path d="M724 732 L748 824 L636 744 Z" fill="#3FC9A8" stroke="#3FC9A8" stroke-width="20" stroke-linejoin="round"/>
+  <path d="M607.2 527.9C612.3 536.5 617.3 547.8 619.5 555.2H540.6V571.8H568.7C579 598.2 592.5 621.1 609.9 639.8C590.7 655.7 566.7 666.8 537.6 674.7C541 678.7 546.2 686.6 548.2 690.8C577.7 681.6 602.4 669.2 622.5 652.1C642.2 669.2 666.3 681.9 695.4 689.9C698.1 685 703.2 677.8 707 674C678.9 667.2 655.3 655.3 635.9 639.6C653 621.5 666.3 599.1 676 571.8H704.3V555.2H622.5L638.6 550.2C636.2 542.6 630.5 531.1 625.2 522.5ZM622.9 627.9C607.2 611.9 595 593 586.4 571.8H656.7C648.6 594.3 637.5 612.6 622.9 627.9Z" fill="#FFFFFF"/>
+</svg>

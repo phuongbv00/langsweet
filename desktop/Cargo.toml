@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = ["src-tauri", "crates/*"]
+
+# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
+
+# Build scripts and proc macros: stripping their dylibs breaks them on recent macOS
+# ("mis-aligned LINKEDIT string pool"), so keep strip for the app binary only.
+[profile.release.build-override]
+strip = false
