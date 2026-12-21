@@ -36,7 +36,7 @@ export type LlmChoice = {
 
 export type Settings = {
   version: number
-  general: { primaryLanguage: string; theme: ThemePreference }
+  general: { primaryLanguage: string; theme: ThemePreference; checkUpdates: boolean }
   /** Editable through `updateSettings`; add with `app.addProfile`. */
   profiles: Profile[]
   features: {
@@ -68,6 +68,17 @@ export type ShortcutStatus = {
   error: string | null
 }
 
+/** Mirrors `app::updater::UpdateView`. */
+export type UpdateView = {
+  status: "idle" | "checking" | "upToDate" | "available" | "downloading" | "error"
+  /** The new version, once one is found. */
+  version: string | null
+  notes: string | null
+  /** 0–1 while downloading, when the size is known. */
+  progress: number | null
+  error: string | null
+}
+
 // ---- app shell ----
 
 export const app = {
@@ -88,6 +99,16 @@ export const app = {
   openAccessibilitySettings: () => invoke<void>("app_open_accessibility_settings"),
   onSettingsChanged: (handler: (settings: Settings) => void): Promise<UnlistenFn> =>
     listen<Settings>("settings://changed", (e) => handler(e.payload)),
+}
+
+export const updater = {
+  state: () => invoke<UpdateView>("app_update_state"),
+  /** The result arrives through `onChanged`. */
+  check: () => invoke<void>("app_update_check"),
+  /** Downloads, installs and restarts the app. */
+  install: () => invoke<void>("app_update_install"),
+  onChanged: (handler: (view: UpdateView) => void): Promise<UnlistenFn> =>
+    listen<UpdateView>("updater://changed", (e) => handler(e.payload)),
 }
 
 export const shortcuts = {

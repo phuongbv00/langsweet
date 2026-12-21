@@ -60,6 +60,8 @@ The shortcut copies the selection with Ctrl+C and restores your clipboard afterw
 
 Every release is signed with the same LangSweet certificate (not an Apple one, hence the warnings above), so updates keep the **Accessibility** and **Screen Recording** permissions.
 
+LangSweet checks for a new version on its own (Settings → General → Updates, where it can be turned off). When one is out, the tray menu offers **Update to LangSweet …**: one click downloads it, checks its signature, installs it and restarts.
+
 **Windows**
 1. If the browser warns about the download, choose **Keep** (Edge: **⋯ → Keep → Show more → Keep anyway**).
 2. When **Windows protected your PC** (SmartScreen) appears, click **More info → Run anyway**.

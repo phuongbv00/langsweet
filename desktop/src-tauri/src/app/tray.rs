@@ -7,11 +7,13 @@ use tauri::{AppHandle, Manager};
 
 use super::settings::SettingsState;
 use super::shortcuts::ShortcutsState;
+use super::updater::{self, UpdaterState};
 use crate::features;
 
 const TRAY_ID: &str = "main";
 const SETTINGS_ID: &str = "app.settings";
 const QUIT_ID: &str = "app.quit";
+const UPDATE_ID: &str = "app.update";
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let builder = TrayIconBuilder::with_id(TRAY_ID)
@@ -56,6 +58,9 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         }
         menu.append(&PredefinedMenuItem::separator(app)?)?;
     }
+    if let Some((text, enabled)) = app.try_state::<UpdaterState>().and_then(|s| updater::tray_item(&s.view())) {
+        menu.append(&MenuItem::with_id(app, UPDATE_ID, text, enabled, None::<&str>)?)?;
+    }
     menu.append(&MenuItem::with_id(app, SETTINGS_ID, "Settings…", true, Some("CmdOrCtrl+,"))?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&MenuItem::with_id(app, QUIT_ID, "Quit LangSweet", true, Some("CmdOrCtrl+Q"))?)?;
@@ -65,6 +70,10 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 fn on_menu(app: &AppHandle, id: &str) {
     match id {
         SETTINGS_ID => super::windows::open_settings(app),
+        UPDATE_ID => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { updater::install(&app).await });
+        }
         QUIT_ID => app.exit(0),
         _ => {
             if let Some(feature) = features::all().iter().find(|f| id.starts_with(&format!("{}.", f.id()))) {

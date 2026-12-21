@@ -1,4 +1,4 @@
-import { ScanText } from "lucide-react"
+import { CircleCheck, ScanText } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -81,11 +81,15 @@ function ScreenshotSettings() {
             label="Screen Recording"
             description={
               support.permissionGranted
-                ? "Granted."
+                ? "Lets LangSweet read the part of the screen you pick."
                 : "Needed to read the screen. After enabling LangSweet in System Settings, quit and reopen it."
             }
           >
-            {!support.permissionGranted && (
+            {support.permissionGranted ? (
+              <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                <CircleCheck className="size-4 text-green-600" /> Granted
+              </span>
+            ) : (
               <Button variant="secondary" onClick={() => screenshot.openPermissionSettings()}>
                 Open System Settings
               </Button>

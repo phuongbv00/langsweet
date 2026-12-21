@@ -18,6 +18,7 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(SettingsState::default())
         .manage(Secrets::default())
         .manage(Jobs::default())
@@ -35,6 +36,9 @@ pub fn run() {
             app::commands::app_test_connection,
             app::commands::app_open_settings,
             app::commands::app_open_accessibility_settings,
+            app::commands::app_update_state,
+            app::commands::app_update_check,
+            app::commands::app_update_install,
             app::commands::shortcuts_status,
             app::commands::shortcuts_suspend,
             features::selection::commands::selection_state,
@@ -60,6 +64,7 @@ pub fn run() {
             for feature in features::all() {
                 feature.setup(&handle)?;
             }
+            app::updater::setup(&handle);
             app::tray::create(&handle)?;
             app::shortcuts::register_all(&handle);
 

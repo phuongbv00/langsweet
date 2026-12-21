@@ -7,6 +7,7 @@ pub mod secrets;
 pub mod settings;
 pub mod shortcuts;
 pub mod tray;
+pub mod updater;
 pub mod windows;
 
 use langsweet_core::translate::{Language, TranslationTarget, secondary_for, target_for};

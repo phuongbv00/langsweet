@@ -77,6 +77,7 @@ jobs:
     env:
       # The secrets themselves are passed only to the step that imports them.
       HAS_SIGNING_CERT: ${{ secrets.LANGSWEET_SIGNING_P12 != '' }}
+      HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux dependencies
@@ -110,17 +111,34 @@ jobs:
         run: |
           scripts/signing-keychain.sh create > /dev/null
           echo "APPLE_SIGNING_IDENTITY=LangSweet Self-Signed" >> "$GITHUB_ENV"
+      # Updates: sign them with the updater key (its public half is plugins.updater.pubkey in
+      # tauri.conf.json), so each installer gets a .sig that the publish job puts in latest.json.
+      # Without the key (pull requests from forks) no updater files are made; a release needs them.
+      # The CLI ignores TAURI_CONFIG, hence a config file passed with --config.
+      - name: Make signed update files
+        if: env.HAS_UPDATER_KEY == 'true'
+        shell: bash
+        run: echo "UPDATER_ARGS=--config ${{ github.workspace }}/desktop/src-tauri/tauri.updater.conf.json" >> "$GITHUB_ENV"
+      - name: Require the updater key for a release
+        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_UPDATER_KEY != 'true'
+        shell: bash
+        run: echo "The TAURI_SIGNING_PRIVATE_KEY secret is missing, so this release could not update itself." && exit 1
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: desktop
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} ${{ env.UPDATER_ARGS }}
           uploadWorkflowArtifacts: true
           # Tag pushes (v*) upload to the tag's draft release, created by hand first (see AGENTS.md, Releasing) and published by the publish job below; other runs just upload workflow artifacts.
           tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
           releaseName: ${{ startsWith(github.ref, 'refs/tags/v') && format('LangSweet {0}', github.ref_name) || '' }}
           releaseDraft: true
+          # latest.json is written once, by the publish job, from every build's .sig: five jobs
+          # merging into one file at the same time could lose a platform.
+          uploadUpdaterJson: false
       - name: Check the macOS signature
         if: runner.os == 'macOS' && env.HAS_SIGNING_CERT == 'true'
         run: |
@@ -137,6 +155,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+      - name: Write the updater manifest (latest.json)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/updater-manifest.sh "${{ github.ref_name }}" "${{ github.repository }}"
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}

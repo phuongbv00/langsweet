@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch"
 import { app, type ThemePreference } from "@/lib/ipc"
 import { useSettings } from "./context"
 import { Badge, Row, Section } from "./layout"
+import { UpdatesSection } from "./UpdatesSection"
 
 export function GeneralSettings() {
   const { settings, catalog, platform, update } = useSettings()
@@ -107,6 +108,8 @@ export function GeneralSettings() {
           </Row>
         )}
       </Section>
+
+      <UpdatesSection />
     </>
   )
 }

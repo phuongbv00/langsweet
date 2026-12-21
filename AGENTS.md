@@ -28,6 +28,8 @@ On macOS, `scripts/build-app.sh` builds `build/LangSweet.app` and `scripts/insta
 - Without any identity (CI without the secrets, e.g. pull requests from forks) `bundle.macOS.signingIdentity: "-"` in `tauri.conf.json` signs the whole bundle ad-hoc. Without it only the executable is signed, the bundle fails `codesign --verify`, and macOS calls a downloaded copy "damaged".
 - The certificate's private key exists only in that `.p12`, in the secrets and in the maintainer's backup. Losing it means a new certificate, and every user then grants the permission once more. Its `.p12` must use 3DES (export it with macOS's `/usr/bin/openssl`, LibreSSL): macOS's `security import` rejects the AES format of OpenSSL 3 and later.
 
+In-app updates (`app/updater.rs`, tauri-plugin-updater) are signed with a second, separate key: a minisign key pair from `npx tauri signer generate`. Its public key is `plugins.updater.pubkey` in `tauri.conf.json`; the private key and its password are the CI secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (the maintainer keeps them in `~/.langsweet-signing/`: `updater.key`, `updater.key.pub`, `updater-password.txt`). With the secret, CI passes `--config src-tauri/tauri.updater.conf.json` (`createUpdaterArtifacts: true`; the CLI ignores `TAURI_CONFIG`), so each build also makes a `.sig` for its update file; without it (forks) no update files are made, and a tag build fails. Local builds never make them. Losing the private key means a new pubkey, and installed copies then cannot verify updates: users must download the next release by hand once.
+
 ### Versioning
 
 Every commit that changes the app, a fix or a feature alike, bumps the patch version in the same commit: 0.1.0 → 0.1.1 → 0.1.2. The app changes often, so the minor version (0.1.x → 0.2.0) goes up only when the maintainer asks for it, never on your own judgement.
@@ -52,14 +54,14 @@ A release ships the version that is already on `main` (every fix or feature bump
    gh release create "v$V" --draft --verify-tag --title "LangSweet v$V" --notes ""
    ```
    Create the draft yourself, not CI. tauri-action has been refused when it tried to create a release ("Resource not accessible by integration") although the job had `contents: write`, and the cause was not found. When a draft for the tag already exists, tauri-action finds it and only uploads the installers, which works.
-4. **Watch the tag's run.** CI builds the five targets and uploads 11 files to the draft (`.dmg`, `.app.tar.gz`, `-setup.exe` ×2, `.msi`, `.AppImage` ×2, `.deb` ×2, `.rpm` ×2). The `publish` job then publishes it, and it becomes the latest release:
+4. **Watch the tag's run.** CI builds the five targets and uploads 11 installers to the draft (`.dmg`, `.app.tar.gz`, `-setup.exe` ×2, `.msi`, `.AppImage` ×2, `.deb` ×2, `.rpm` ×2), each update file with its `.sig`. The `publish` job then writes `latest.json` from those signatures (`scripts/updater-manifest.sh`, which fails if one of the five targets has none) and publishes the release, which becomes the latest one; installed copies find it at `releases/latest/download/latest.json`:
    ```bash
    gh run watch "$(gh run list --branch "v$V" -L 1 --json databaseId --jq '.[0].databaseId')" --exit-status
-   gh release view "v$V" --json isDraft,assets --jq '"draft=\(.isDraft) files=\(.assets|length)"'   # draft=false files=11
+   gh release view "v$V" --json isDraft,assets --jq '"draft=\(.isDraft) files=\(.assets|length) manifest=\(any(.assets[]; .name == "latest.json"))"'   # draft=false manifest=true
    ```
    If a build fails, nothing is published: re-run it with `gh run rerun <run-id> --failed` (then `publish` runs again), or fix the cause on `main`, delete the draft and the tag (`gh release delete "v$V" --cleanup-tag -y`), bump the patch version, and release that one.
 5. **Check the README links**: each download link in the "Install" section should now answer 200.
-6. **Delete the previous release and its tag**, so only the newest release stays. Do it only once the new one is published with its 11 files (step 4), and say which one you delete:
+6. **Delete the previous release and its tag**, so only the newest release stays. Do it only once the new one is published with its installers and `latest.json` (step 4), and say which one you delete:
    ```bash
    gh release list                                   # the new one is "Latest"
    gh release delete "v$OLD" --cleanup-tag -y && git tag -d "v$OLD"
@@ -80,7 +82,7 @@ There are three layers, and each one depends only on the layer below it:
    - `llm/`: a generic streaming `ChatProvider` trait (`ChatRequest` → `TextStream`) with `ClaudeProvider` and `OpenAICompatibleProvider`, sharing one SSE parser (`stream_sse`, `sse.rs`). Request building is kept as plain data (`HttpRequest`), so request shapes can be tested without the network. It contains nothing translation-specific, so later features can reuse it with multi-turn context.
    - `screenshot/`: OCR lines → paragraph blocks (`layout`), background/text colours and boldness sampled from the pixels (`color`), the `[n] text` request format and its streaming parser (`protocol`), and a translation cache. Only text is sent to the model, never the picture.
    - `translate/`: languages and on-device detection (`whatlang`), prompts, and `translate()`. That function streams `TranslateEvent::Delta`, and when the model answers in the source language it retries once, sending `TranslateEvent::Restart` first so the UI discards the text it already has.
-2. **`src-tauri/src/app/`** is the shell that every feature shares: settings (one JSON value in `settings.json` via tauri-plugin-store), `secrets` (API keys in the OS keychain via `keyring`, never in settings), `llm` (provider profiles and model choices, below), tray, windows, global shortcuts, `Jobs` (background tasks keyed by feature, where starting a job aborts the previous job with the same key), and the `app_*` commands.
+2. **`src-tauri/src/app/`** is the shell that every feature shares: settings (one JSON value in `settings.json` via tauri-plugin-store), `secrets` (API keys in the OS keychain via `keyring`, never in settings), `llm` (provider profiles and model choices, below), tray, windows, global shortcuts, `updater` (checks the latest release at launch and every 6 hours while `general.checkUpdates` is on; a new version shows in the tray and in General → Updates, and installs with one click, then restarts), `Jobs` (background tasks keyed by feature, where starting a job aborts the previous job with the same key), and the `app_*` commands.
 3. **`src-tauri/src/features/`** holds one module per feature, each implementing the `Feature` trait (`setup`, `shortcuts`, `tray_items`, `on_tray`, `on_cli`). The shell only iterates over `features::all()`. Today there are two features, `selection` and `screenshot` (macOS only for now). A planned "live meeting translation" feature should plug in the same way, without changes to `selection`.
 
 ### Provider profiles and model choices

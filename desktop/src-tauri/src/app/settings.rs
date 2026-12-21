@@ -48,11 +48,13 @@ pub struct GeneralSettings {
     pub primary_language: String,
     /// Window appearance; `System` follows the OS light/dark setting.
     pub theme: Theme,
+    /// Look for a new version at launch and every few hours ([`super::updater`]).
+    pub check_updates: bool,
 }
 
 impl Default for GeneralSettings {
     fn default() -> Self {
-        Self { primary_language: Language::vietnamese().id, theme: Theme::System }
+        Self { primary_language: Language::vietnamese().id, theme: Theme::System, check_updates: true }
     }
 }
 

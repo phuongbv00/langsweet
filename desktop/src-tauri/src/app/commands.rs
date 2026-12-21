@@ -12,6 +12,7 @@ use super::llm::{self, LlmChoice, Profile};
 use super::secrets::Secrets;
 use super::settings::{self, Settings, SettingsState};
 use super::shortcuts::{self, ShortcutStatus, ShortcutsState};
+use super::updater::{self, UpdateView, UpdaterState};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -88,7 +89,28 @@ fn save(app: &AppHandle, settings: Settings) -> Result<Settings, String> {
     for feature in features::all() {
         feature.on_settings_changed(app, &previous, &settings);
     }
+    if settings.general.check_updates && !previous.general.check_updates {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { updater::check(&app, false).await });
+    }
     Ok(settings)
+}
+
+#[tauri::command]
+pub fn app_update_state(state: State<UpdaterState>) -> UpdateView {
+    state.view()
+}
+
+/// Checks now; the result arrives as `updater://changed`.
+#[tauri::command]
+pub async fn app_update_check(app: AppHandle) {
+    updater::check(&app, true).await
+}
+
+/// Downloads and installs the version found, then restarts the app.
+#[tauri::command]
+pub async fn app_update_install(app: AppHandle) {
+    updater::install(&app).await
 }
 
 /// A profile, with the features that use it.
