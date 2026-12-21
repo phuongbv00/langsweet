@@ -22,15 +22,13 @@ npm run tauri build                            # installers in desktop/target/re
 
 CI (`.github/workflows/build.yml`) runs `npm run build`, then clippy with `-D warnings`, then `cargo test --workspace` on Ubuntu, and builds installers for macOS arm64, Windows x64/arm64 and Linux x64/arm64. On a `v*` tag the builds attach their installers to that tag's release, and a final `publish` job publishes it once every build has succeeded (see Releasing below). Linux builds need `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev`.
 
-On macOS, `scripts/build-app.sh` builds `build/LangSweet.app` and `scripts/install.sh` builds, installs it to /Applications and launches it. Both sign with the first "Apple Development" identity (or `APPLE_SIGNING_IDENTITY`), because macOS ties the Accessibility permission to the signature. With ad-hoc signing the permission must be granted again after each rebuild.
+On macOS, `scripts/build-app.sh` builds `build/LangSweet.app` and `scripts/install.sh` builds, installs it to /Applications and launches it. Both sign with the first "Apple Development" identity (or `APPLE_SIGNING_IDENTITY`), because macOS ties the Accessibility permission to the signature. With ad-hoc signing the permission must be granted again after each rebuild. CI has no identity, so it uses `bundle.macOS.signingIdentity: "-"` from `tauri.conf.json` (which `APPLE_SIGNING_IDENTITY` overrides): an ad-hoc signature of the whole bundle. Without it only the executable is signed, the bundle fails `codesign --verify`, and macOS calls a downloaded copy "damaged".
 
 ### Versioning
 
-Every commit that changes the app (a fix or a feature) bumps the version in the same commit. The project is pre-1.0:
-- a fix (something that worked wrongly now works) bumps the patch: 0.1.0 → 0.1.1;
-- a feature (something new, or a visible change in how the app looks or works) bumps the minor: 0.1.1 → 0.2.0.
+Every commit that changes the app, a fix or a feature alike, bumps the patch version in the same commit: 0.1.0 → 0.1.1 → 0.1.2. The app changes often, so the minor version (0.1.x → 0.2.0) goes up only when the maintainer asks for it, never on your own judgement.
 
-Changes that do not reach the app (docs, CI, scripts, tests only) keep the version. Several changes going out in one commit get one bump, the larger of them.
+Changes that do not reach the app (docs, CI, scripts, tests only) keep the version. Several changes going out in one commit get one bump.
 
 The version is in three files: `desktop/package.json`, `desktop/src-tauri/Cargo.toml` and `desktop/src-tauri/tauri.conf.json`. Update all three, then refresh the two lockfiles that record it, `desktop/package-lock.json` (`npm install --package-lock-only` from `desktop/`) and `desktop/Cargo.lock` (any `cargo build`), and commit them too.
 
