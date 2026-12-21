@@ -16,25 +16,25 @@ Built with [Tauri 2](https://tauri.app), Rust, React and [shadcn/ui](https://ui.
 
 ## Install
 
-The current version is **0.1.1** ([release notes and all files](https://github.com/phuongbv00/langsweet/releases/tag/v0.1.1)). Download the file for your computer, or [build from source](#build-from-source):
+The current version is **0.1.3** ([release notes and all files](https://github.com/phuongbv00/langsweet/releases/tag/v0.1.3)). Download the file for your computer, or [build from source](#build-from-source):
 
 | OS | Computer | Download |
 |---|---|---|
-| macOS 13+ | Apple Silicon (M1 and later) | [LangSweet_0.1.1_aarch64.dmg](https://github.com/phuongbv00/langsweet/releases/download/v0.1.1/LangSweet_0.1.1_aarch64.dmg) |
-| Windows 10/11 | x64 (most PCs) | [LangSweet_0.1.1_x64-setup.exe](https://github.com/phuongbv00/langsweet/releases/download/v0.1.1/LangSweet_0.1.1_x64-setup.exe) or [LangSweet_0.1.1_x64_en-US.msi](https://github.com/phuongbv00/langsweet/releases/download/v0.1.1/LangSweet_0.1.1_x64_en-US.msi) |
-| Windows 10/11 | ARM64 | [LangSweet_0.1.1_arm64-setup.exe](https://github.com/phuongbv00/langsweet/releases/download/v0.1.1/LangSweet_0.1.1_arm64-setup.exe) |
-| Linux | x64 | [AppImage](https://github.com/phuongbv00/langsweet/releases/download/v0.1.1/LangSweet_0.1.1_amd64.AppImage) · [.deb](https://github.com/phuongbv00/langsweet/releases/download/v0.1.1/LangSweet_0.1.1_amd64.deb) · [.rpm](https://github.com/phuongbv00/langsweet/releases/download/v0.1.1/LangSweet-0.1.1-1.x86_64.rpm) |
-| Linux | arm64 | [AppImage](https://github.com/phuongbv00/langsweet/releases/download/v0.1.1/LangSweet_0.1.1_aarch64.AppImage) · [.deb](https://github.com/phuongbv00/langsweet/releases/download/v0.1.1/LangSweet_0.1.1_arm64.deb) · [.rpm](https://github.com/phuongbv00/langsweet/releases/download/v0.1.1/LangSweet-0.1.1-1.aarch64.rpm) |
+| macOS 13+ | Apple Silicon (M1 and later) | [LangSweet_0.1.3_aarch64.dmg](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet_0.1.3_aarch64.dmg) |
+| Windows 10/11 | x64 (most PCs) | [LangSweet_0.1.3_x64-setup.exe](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet_0.1.3_x64-setup.exe) or [LangSweet_0.1.3_x64_en-US.msi](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet_0.1.3_x64_en-US.msi) |
+| Windows 10/11 | ARM64 | [LangSweet_0.1.3_arm64-setup.exe](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet_0.1.3_arm64-setup.exe) |
+| Linux | x64 | [AppImage](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet_0.1.3_amd64.AppImage) · [.deb](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet_0.1.3_amd64.deb) · [.rpm](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet-0.1.3-1.x86_64.rpm) |
+| Linux | arm64 | [AppImage](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet_0.1.3_aarch64.AppImage) · [.deb](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet_0.1.3_arm64.deb) · [.rpm](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet-0.1.3-1.aarch64.rpm) |
 
 Intel Macs are not built by CI; build from source on one.
 
 1. **Install it**
    - **macOS**: open the `.dmg` and drag LangSweet to Applications, then open it from there.
    - **Windows**: run the `-setup.exe` (or the `.msi`) and follow the steps.
-   - **Linux**: either make the AppImage executable and run it (`chmod +x LangSweet_0.1.1_*.AppImage`), or install the package:
+   - **Linux**: either make the AppImage executable and run it (`chmod +x LangSweet_0.1.3_*.AppImage`), or install the package:
      ```bash
-     sudo apt install ./LangSweet_0.1.1_amd64.deb      # Debian, Ubuntu
-     sudo dnf install ./LangSweet-0.1.1-1.x86_64.rpm   # Fedora, RHEL
+     sudo apt install ./LangSweet_0.1.3_amd64.deb      # Debian, Ubuntu
+     sudo dnf install ./LangSweet-0.1.3-1.x86_64.rpm   # Fedora, RHEL
      ```
      (on arm64, use the `arm64.deb` / `aarch64.rpm` file instead.)
 
