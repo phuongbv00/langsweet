@@ -1,6 +1,6 @@
 [package]
 name = "langsweet"
-version = "0.1.1"
+version = "0.1.2"
 description = "Select text anywhere, press a shortcut, read the translation"
 authors = ["LangSweet"]
 license = "MIT"
@@ -41,6 +41,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2.14.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 accessibility-sys = "0.2.0"

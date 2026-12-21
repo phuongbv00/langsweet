@@ -22,7 +22,11 @@ npm run tauri build                            # installers in desktop/target/re
 
 CI (`.github/workflows/build.yml`) runs `npm run build`, then clippy with `-D warnings`, then `cargo test --workspace` on Ubuntu, and builds installers for macOS arm64, Windows x64/arm64 and Linux x64/arm64. On a `v*` tag the builds attach their installers to that tag's release, and a final `publish` job publishes it once every build has succeeded (see Releasing below). Linux builds need `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev`.
 
-On macOS, `scripts/build-app.sh` builds `build/LangSweet.app` and `scripts/install.sh` builds, installs it to /Applications and launches it. Both sign with the first "Apple Development" identity (or `APPLE_SIGNING_IDENTITY`), because macOS ties the Accessibility permission to the signature. With ad-hoc signing the permission must be granted again after each rebuild. CI has no identity, so it uses `bundle.macOS.signingIdentity: "-"` from `tauri.conf.json` (which `APPLE_SIGNING_IDENTITY` overrides): an ad-hoc signature of the whole bundle. Without it only the executable is signed, the bundle fails `codesign --verify`, and macOS calls a downloaded copy "damaged".
+On macOS, `scripts/build-app.sh` builds `build/LangSweet.app` and `scripts/install.sh` builds, installs it to /Applications and launches it. macOS ties the Accessibility (and Screen Recording) permission to the signature's designated requirement, so signing decides whether a new build keeps it:
+- Releases are signed with the self-signed "LangSweet Self-Signed" certificate. Its designated requirement is `identifier "io.github.phuongbv00.langsweet" and certificate root = H"d95b65…"`, the same for every build, so updates keep the permission. CI gets it from the secrets `LANGSWEET_SIGNING_P12` (base64 `.p12`) and `LANGSWEET_SIGNING_PASSWORD`; `scripts/signing-keychain.sh` imports it into a throwaway keychain and the build signs with `APPLE_SIGNING_IDENTITY="LangSweet Self-Signed"`. Tauri's own `APPLE_CERTIFICATE` import is not used: it only accepts certificates named like Apple's. A CI step fails the macOS build if the bundle is not signed with it.
+- `scripts/build-app.sh` uses the same certificate when it is in `~/.langsweet-signing/` (`langsweet-signing.p12`, `p12-password.txt`), so a local build and a release share the permission; else the first "Apple Development" identity, else ad-hoc (the permission must then be granted again after each build). `APPLE_SIGNING_IDENTITY` overrides all of these.
+- Without any identity (CI without the secrets, e.g. pull requests from forks) `bundle.macOS.signingIdentity: "-"` in `tauri.conf.json` signs the whole bundle ad-hoc. Without it only the executable is signed, the bundle fails `codesign --verify`, and macOS calls a downloaded copy "damaged".
+- The certificate's private key exists only in that `.p12`, in the secrets and in the maintainer's backup. Losing it means a new certificate, and every user then grants the permission once more. Its `.p12` must use 3DES (export it with macOS's `/usr/bin/openssl`, LibreSSL): macOS's `security import` rejects the AES format of OpenSSL 3 and later.
 
 ### Versioning
 
@@ -55,6 +59,11 @@ A release ships the version that is already on `main` (every fix or feature bump
    ```
    If a build fails, nothing is published: re-run it with `gh run rerun <run-id> --failed` (then `publish` runs again), or fix the cause on `main`, delete the draft and the tag (`gh release delete "v$V" --cleanup-tag -y`), bump the patch version, and release that one.
 5. **Check the README links**: each download link in the "Install" section should now answer 200.
+6. **Delete the previous release and its tag**, so only the newest release stays. Do it only once the new one is published with its 11 files (step 4), and say which one you delete:
+   ```bash
+   gh release list                                   # the new one is "Latest"
+   gh release delete "v$OLD" --cleanup-tag -y && git tag -d "v$OLD"
+   ```
 
 Pushing and `gh` need a GitHub account with write access to `phuongbv00/langsweet` (`gh auth status` shows which account is active; `gh auth switch` changes it).
 

@@ -57,7 +57,8 @@ The shortcut copies the selection with Ctrl+C and restores your clipboard afterw
    ```bash
    xattr -dr com.apple.quarantine /Applications/LangSweet.app
    ```
-4. After each update, macOS sees the unsigned new version as a different app: in **Accessibility** (and **Screen Recording**), remove LangSweet with **–** and enable it again.
+
+Every release is signed with the same LangSweet certificate (not an Apple one, hence the warnings above), so updates keep the **Accessibility** and **Screen Recording** permissions.
 
 **Windows**
 1. If the browser warns about the download, choose **Keep** (Edge: **⋯ → Keep → Show more → Keep anyway**).
@@ -95,7 +96,7 @@ npm run tauri build               # installers in desktop/target/release/bundle/
 cargo test --workspace            # Rust tests
 ```
 
-On macOS, `scripts/install.sh` builds, installs to /Applications and launches; `scripts/build-app.sh` only builds `build/LangSweet.app`. They sign with the first "Apple Development" certificate in your Keychain (or `APPLE_SIGNING_IDENTITY=…`). A stable signature keeps the Accessibility permission across rebuilds; with ad-hoc signing you have to remove LangSweet from the Accessibility list and grant it again after each rebuild.
+On macOS, `scripts/install.sh` builds, installs to /Applications and launches; `scripts/build-app.sh` only builds `build/LangSweet.app`. They sign with `APPLE_SIGNING_IDENTITY=…` if set, else the LangSweet release certificate if you have it in `~/.langsweet-signing/`, else the first "Apple Development" certificate in your Keychain, else ad-hoc. macOS keeps the Accessibility permission as long as the signature's certificate stays the same; with ad-hoc signing you have to remove LangSweet from the Accessibility list and grant it again after each rebuild.
 
 ## Architecture
 

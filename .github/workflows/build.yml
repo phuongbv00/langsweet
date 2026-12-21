@@ -74,6 +74,9 @@ jobs:
             args: ""
     name: build (${{ matrix.name }})
     runs-on: ${{ matrix.platform }}
+    env:
+      # The secrets themselves are passed only to the step that imports them.
+      HAS_SIGNING_CERT: ${{ secrets.LANGSWEET_SIGNING_P12 != '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux dependencies
@@ -96,6 +99,17 @@ jobs:
       - name: Install frontend dependencies
         working-directory: desktop
         run: npm ci
+      # macOS: sign with the LangSweet certificate, so every release has the same
+      # signature and macOS keeps the Accessibility permission across updates. Without
+      # the secrets (pull requests from forks) the bundle is signed ad-hoc.
+      - name: Import the macOS signing certificate
+        if: runner.os == 'macOS' && env.HAS_SIGNING_CERT == 'true'
+        env:
+          LANGSWEET_SIGNING_P12: ${{ secrets.LANGSWEET_SIGNING_P12 }}
+          LANGSWEET_SIGNING_PASSWORD: ${{ secrets.LANGSWEET_SIGNING_PASSWORD }}
+        run: |
+          scripts/signing-keychain.sh create > /dev/null
+          echo "APPLE_SIGNING_IDENTITY=LangSweet Self-Signed" >> "$GITHUB_ENV"
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -107,6 +121,12 @@ jobs:
           tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
           releaseName: ${{ startsWith(github.ref, 'refs/tags/v') && format('LangSweet {0}', github.ref_name) || '' }}
           releaseDraft: true
+      - name: Check the macOS signature
+        if: runner.os == 'macOS' && env.HAS_SIGNING_CERT == 'true'
+        run: |
+          app=desktop/target/${{ matrix.rust-target }}/release/bundle/macos/LangSweet.app
+          codesign --verify --deep --strict "$app"
+          codesign -d -r- "$app" 2>&1 | tee /dev/stderr | grep -q 'certificate root = H"d95b65e39a58a34e6b4b453040bc3672321a1c1e"'
 
   publish:
     # Tag pushes: publish the draft once every installer is attached. If any build
