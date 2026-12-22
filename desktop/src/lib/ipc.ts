@@ -188,7 +188,7 @@ export type ScreenshotBlock = {
   bold: boolean
 }
 
-export type ScreenshotStatus = "idle" | "recognizing" | "loading" | "streaming" | "done" | "error"
+export type ScreenshotStatus = "idle" | "preparing" | "recognizing" | "loading" | "streaming" | "done" | "error"
 
 export type ScreenshotView = {
   sessionId: number

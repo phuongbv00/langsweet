@@ -72,6 +72,9 @@ mod tests {
         let png = std::fs::read(path).unwrap();
         let image = image::load_from_memory(&png).unwrap();
         let start = std::time::Instant::now();
+        crate::features::screenshot::ocr::prepare();
+        println!("warm-up in {:?}", start.elapsed());
+        let start = std::time::Instant::now();
         let lines = super::recognize(&png, image.width(), image.height()).unwrap();
         println!("{} lines in {:?}", lines.len(), start.elapsed());
         let rgba = image.to_rgba8();

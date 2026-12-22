@@ -41,8 +41,8 @@ impl Feature for ScreenshotFeature {
     fn setup(&self, app: &AppHandle) -> tauri::Result<()> {
         app.manage(ScreenshotState::default());
         if capture::supported() {
-            // Vision loads its models on first use (seconds, much more on the very first run):
-            // do it now, in the background, rather than on the first screenshot.
+            // Vision loads its models on first use (about a minute on the first run of a new
+            // build): do it now, in the background, rather than on the first screenshot.
             std::thread::spawn(ocr::warm_up);
         }
         window::create(app)
@@ -120,6 +120,8 @@ fn own_provider_name(app: &AppHandle) -> String {
 pub enum Status {
     #[default]
     Idle,
+    /// Waiting for the OCR models (first run of a new build).
+    Preparing,
     /// Running OCR.
     Recognizing,
     /// Waiting for the first segment.
@@ -278,7 +280,7 @@ fn open_capture(app: &AppHandle, png: Vec<u8>, cursor: Option<PhysicalPosition<i
         app,
         ScreenshotView {
             session_id,
-            status: Status::Recognizing,
+            status: if ocr::ready() { Status::Recognizing } else { Status::Preparing },
             image_width: width,
             image_height: height,
             provider_name: own_provider_name(app),
@@ -290,6 +292,19 @@ fn open_capture(app: &AppHandle, png: Vec<u8>, cursor: Option<PhysicalPosition<i
     let task_app = app.clone();
     app.state::<Jobs>().spawn(ID, async move {
         let app = task_app;
+        if !ocr::ready() {
+            let _ = tauri::async_runtime::spawn_blocking(ocr::prepare).await;
+        }
+        let state = app.state::<ScreenshotState>();
+        let mut view = state.view();
+        if view.session_id != session_id {
+            return;
+        }
+        if view.status == Status::Preparing {
+            view.status = Status::Recognizing;
+            state.publish(&app, view);
+        }
+
         let recognized = tauri::async_runtime::spawn_blocking(move || {
             let pixels = Pixels { width, height, rgba: image.as_raw() };
             let lines = clean::clean_lines(ocr::recognize(&png, width, height)?, &pixels);
@@ -315,7 +330,6 @@ fn open_capture(app: &AppHandle, png: Vec<u8>, cursor: Option<PhysicalPosition<i
         })
         .await;
 
-        let state = app.state::<ScreenshotState>();
         let mut view = state.view();
         if view.session_id != session_id {
             return;

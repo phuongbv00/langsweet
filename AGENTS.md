@@ -111,7 +111,7 @@ A feature owns its commands, named with a prefix (`selection_*`), and its events
 
 Shortcut, tray item or `--translate` → `selection::trigger` → `reader::read_selected_text()` (blocking, so it runs off the main thread) → language detection → a `Jobs` task streams `translate()` into `selection://translation` events → the popup window, which is created once at setup and reused.
 
-Screenshot flow: shortcut, tray item, `--screenshot` or `--translate-image <png>` → the native region picker (`screencapture -i`, needs Screen Recording) → Vision OCR (`ocr/macos.rs`) → blocks with colours → one `PromptStyle::Screenshot` request with the distinct, uncached segments → `screenshot://view` events → the `screenshot` window paints each translation over its paragraph. Capture and OCR on Windows/Linux are not implemented yet (`capture::supported()`).
+Screenshot flow: shortcut, tray item, `--screenshot` or `--translate-image <png>` → the native region picker (`screencapture -i`, needs Screen Recording) → Vision OCR (`ocr/macos.rs`) → blocks with colours → one `PromptStyle::Screenshot` request with the distinct, uncached segments → `screenshot://view` events → the `screenshot` window paints each translation over its paragraph. Capture and OCR on Windows/Linux are not implemented yet (`capture::supported()`). Vision prepares its models again for each new build of the app, about a minute in total, so `ocr::warm_up` does it at launch on pictures chosen to need every model; a screenshot taken meanwhile waits with status `preparing`.
 
 Selection reading differs per OS (`features/selection/reader/{macos,windows,linux}.rs`):
 - macOS: Accessibility `AXSelectedText`, falling back to ⌘C with the pasteboard restored.

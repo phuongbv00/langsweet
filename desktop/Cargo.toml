@@ -14,3 +14,11 @@ strip = true
 # ("mis-aligned LINKEDIT string pool"), so keep strip for the app binary only.
 [profile.release.build-override]
 strip = false
+
+# Decoding a screenshot and scanning its pixels take over a second unoptimized. "*" is the
+# dependencies only; workspace crates must be named.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev.package.langsweet-core]
+opt-level = 3

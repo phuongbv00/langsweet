@@ -15,7 +15,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { WindowFrame } from "@/components/WindowFrame"
-import { app, type Language, type Rect, screenshot, type ScreenshotBlock, type ScreenshotView } from "@/lib/ipc"
+import { app, type Language, type Rect, screenshot, type ScreenshotBlock, type ScreenshotStatus, type ScreenshotView } from "@/lib/ipc"
 import { isMac } from "@/lib/theme"
 import { cn } from "@/lib/utils"
 
@@ -26,6 +26,13 @@ const AUTO = "auto"
 const TOOLBAR_HEIGHT = 48
 
 type Mode = "image" | "text"
+
+const PROGRESS: Partial<Record<ScreenshotStatus, string>> = {
+  preparing: "Preparing text recognition (this can take a minute)…",
+  recognizing: "Reading text…",
+  loading: "Translating…",
+  streaming: "Translating…",
+}
 
 export function Screenshot() {
   const [view, setView] = useState<ScreenshotView | null>(null)
@@ -117,7 +124,8 @@ export function Screenshot() {
 
   if (!view) return null
 
-  const busy = view.status === "recognizing" || view.status === "loading" || view.status === "streaming"
+  const progress = PROGRESS[view.status]
+  const busy = progress !== undefined
   const hasBlocks = view.blocks.length > 0
   const original = showOriginal || holdingSpace
 
@@ -162,7 +170,7 @@ export function Screenshot() {
         {busy && (
           <span className="flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
             <Spinner className="size-3" />
-            {view.status === "recognizing" ? "Reading text…" : "Translating…"}
+            {progress}
           </span>
         )}
 
