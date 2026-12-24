@@ -22,8 +22,6 @@ export const PROVIDERS: Record<
     keyHint: string
     /** Whether an empty model works (the app's default exists there). */
     hasDefaultModel: boolean
-    /** Example model ID, for providers with no default. */
-    modelExample?: string
   }
 > = {
   claude: { label: "Claude", kind: "claude", keyHint: "Get one at console.anthropic.com → API Keys.", hasDefaultModel: true },
@@ -40,14 +38,12 @@ export const PROVIDERS: Record<
     baseURL: "https://openrouter.ai/api/v1",
     keyHint: "Get one at openrouter.ai → Keys.",
     hasDefaultModel: false,
-    modelExample: "openai/gpt-4o-mini",
   },
   custom: {
     label: "Custom",
     kind: "openAICompatible",
     keyHint: "Any OpenAI-compatible server, such as Ollama or LM Studio. The key is optional.",
     hasDefaultModel: false,
-    modelExample: "llama3.2",
   },
 }
 

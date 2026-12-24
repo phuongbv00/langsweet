@@ -114,7 +114,7 @@ function ProviderRow({
       // Check it straight away, with the model a feature uses here (or the default one).
       const model = featureLlms.map((f) => f.get(settings)).find((c) => c.profile === target.id && c.model)?.model ?? ""
       if (!model && !provider.hasDefaultModel) {
-        return setStatus({ kind: "ok", text: "Saved. Now set the model name in the Selection or Screenshot tab." })
+        return setStatus({ kind: "ok", text: "Saved. Now pick the model in the Selection or Screenshot tab." })
       }
       await app.testConnection({ profile: target.id, model })
       setStatus({ kind: "ok", text: "Connected" })

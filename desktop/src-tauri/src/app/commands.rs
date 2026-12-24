@@ -1,6 +1,6 @@
 //! Commands of the app shell (prefix `app_` / `shortcuts_`).
 
-use langsweet_core::llm::{ChatRequest, ClaudeProvider, OpenAICompatibleProvider, complete};
+use langsweet_core::llm::{ChatRequest, ClaudeProvider, ModelInfo, OpenAICompatibleProvider, complete};
 use langsweet_core::translate::Language;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -14,19 +14,11 @@ use super::settings::{self, Settings, SettingsState};
 use super::shortcuts::{self, ShortcutStatus, ShortcutsState};
 use super::updater::{self, UpdateView, UpdaterState};
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ModelPreset {
-    id: &'static str,
-    label: &'static str,
-}
-
-/// Static data the UI needs: languages, model presets, defaults.
+/// Static data the UI needs: languages, defaults.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Catalog {
     languages: &'static [Language],
-    claude_presets: Vec<ModelPreset>,
     default_settings: Settings,
     #[serde(rename = "openAIDefaultBaseURL")]
     openai_default_base_url: &'static str,
@@ -39,7 +31,6 @@ pub struct Catalog {
 pub fn app_catalog() -> Catalog {
     Catalog {
         languages: Language::all(),
-        claude_presets: ClaudeProvider::PRESET_MODELS.iter().map(|&(id, label)| ModelPreset { id, label }).collect(),
         default_settings: Settings::default(),
         openai_default_base_url: OpenAICompatibleProvider::DEFAULT_BASE_URL,
         claude_default_model: ClaudeProvider::DEFAULT_MODEL,
@@ -179,6 +170,14 @@ pub fn app_profile_get_key(id: String, state: State<SettingsState>, secrets: Sta
 pub fn app_profile_set_key(id: String, key: String, state: State<SettingsState>, secrets: State<Secrets>) -> Result<(), String> {
     known(&state, &id)?;
     secrets.set(&id, &key)
+}
+
+/// The models profile `id` can use, asked from its provider now.
+#[tauri::command]
+pub async fn app_profile_models(app: AppHandle, id: String) -> Result<Vec<ModelInfo>, String> {
+    let settings = app.state::<SettingsState>().get();
+    let profile = settings.profiles.iter().find(|p| p.id == id).ok_or("No such profile.")?;
+    llm::models(&app, profile).await.map_err(|e| e.to_string())
 }
 
 /// Sends a tiny request with `choice` (a profile and a model, saved or not); returns the reply.

@@ -1,13 +1,10 @@
-import { ChevronDown } from "lucide-react"
-
 import { Button } from "@/components/ui/button"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { featureLlms } from "@/features/llm"
 import type { LlmChoice } from "@/lib/ipc"
 import { useSettings } from "./context"
 import { Row, Section } from "./layout"
+import { ModelPicker } from "./ModelPicker"
 import { useSettingsNav } from "./nav"
 import {
   createProviderProfile,
@@ -25,15 +22,14 @@ import {
  * is this feature's own, so changing it never changes another feature.
  */
 export function ModelSettings({ featureId }: { featureId: string }) {
-  const { settings, catalog, update, updateDebounced } = useSettings()
+  const { settings, catalog, update } = useSettings()
   const { go } = useSettingsNav()
   const { profiles } = useProfiles()
   const feature = featureLlms.find((f) => f.id === featureId)!
   const choice = feature.get(settings)
   const test = useConnectionTest(choice)
 
-  const change = (patch: Partial<LlmChoice>, debounced = false) =>
-    (debounced ? updateDebounced : update)((draft) => void Object.assign(feature.get(draft), patch))
+  const change = (patch: Partial<LlmChoice>) => update((draft) => void Object.assign(feature.get(draft), patch))
 
   if (!profiles) return null
   const profile = profiles.find((p) => p.id === choice.profile)
@@ -88,43 +84,19 @@ export function ModelSettings({ featureId }: { featureId: string }) {
             label="Model"
             description={
               needsModel ? (
-                <span className="text-destructive">Required: the model name, e.g. {provider.modelExample}.</span>
-              ) : provider.hasDefaultModel ? (
-                type === "claude" ? (
-                  "Pick a preset or enter any model ID. Empty = the default."
-                ) : (
-                  "Any OpenAI model ID. Empty = the default."
-                )
+                <span className="text-destructive">Pick the model {feature.title} translates with.</span>
               ) : (
-                "The model name the provider expects."
+                `The models ${provider.label === "Custom" ? "your server" : provider.label} offers, newest first.`
               )
             }
-            htmlFor={`${featureId}-model`}
           >
-            <Input
-              id={`${featureId}-model`}
-              className={type === "claude" ? "w-44" : "w-56"}
+            <ModelPicker
+              profileId={profile.id}
               value={choice.model}
-              placeholder={provider.hasDefaultModel ? defaultModel : provider.modelExample}
-              aria-invalid={!!needsModel}
-              onChange={(e) => change({ model: e.target.value }, true)}
+              defaultModel={provider.hasDefaultModel ? defaultModel : undefined}
+              disabled={needsKey}
+              onChange={(model) => change({ model })}
             />
-            {type === "claude" && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="secondary" size="icon" aria-label="Model presets">
-                    <ChevronDown />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {catalog.claudePresets.map((preset) => (
-                    <DropdownMenuItem key={preset.id} onSelect={() => change({ model: preset.id })}>
-                      {preset.label}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
           </Row>
           <Row label="Test connection" description={test.description("Sends a short request with this provider and model.")}>
             {test.button}

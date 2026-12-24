@@ -2,6 +2,7 @@
 
 use serde_json::{Value, json};
 
+use super::models::Endpoint;
 use super::sse::SseEvent;
 use super::{ChatProvider, ChatRequest, HttpRequest, LlmError, StreamOutput, TextStream, stream_sse};
 
@@ -27,9 +28,10 @@ impl OpenAICompatibleProvider {
         }
     }
 
-    pub fn make_request(&self, request: &ChatRequest) -> Result<HttpRequest, LlmError> {
+    /// The URL of `path` and the auth headers.
+    fn endpoint(&self, path: &str) -> Result<Endpoint, LlmError> {
         let base = self.base_url.trim_end_matches('/');
-        let url = format!("{base}/chat/completions");
+        let url = format!("{base}/{path}");
         if reqwest::Url::parse(&url).map(|u| !u.scheme().starts_with("http")).unwrap_or(true) {
             return Err(LlmError::InvalidBaseUrl(self.base_url.clone()));
         }
@@ -39,6 +41,15 @@ impl OpenAICompatibleProvider {
         if !self.api_key.is_empty() {
             headers.push(("Authorization", format!("Bearer {}", self.api_key)));
         }
+        Ok(Endpoint { url, headers })
+    }
+
+    pub fn models_request(&self) -> Result<Endpoint, LlmError> {
+        self.endpoint("models")
+    }
+
+    pub fn make_request(&self, request: &ChatRequest) -> Result<HttpRequest, LlmError> {
+        let Endpoint { url, headers } = self.endpoint("chat/completions")?;
         let mut messages = vec![json!({ "role": "system", "content": request.system })];
         messages.extend(request.messages.iter().map(|m| json!(m)));
         let body = json!({ "model": self.model, "stream": true, "messages": messages });

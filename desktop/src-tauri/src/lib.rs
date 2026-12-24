@@ -33,6 +33,7 @@ pub fn run() {
             app::commands::app_profile_add,
             app::commands::app_profile_get_key,
             app::commands::app_profile_set_key,
+            app::commands::app_profile_models,
             app::commands::app_test_connection,
             app::commands::app_open_settings,
             app::commands::app_open_accessibility_settings,

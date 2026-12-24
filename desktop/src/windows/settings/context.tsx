@@ -8,8 +8,6 @@ type SettingsContextValue = {
   platform: PlatformInfo
   /** Applies a change immediately in the UI and persists it. */
   update: (change: (draft: Settings) => void) => void
-  /** Same, but persisted after a short pause (for text fields). */
-  updateDebounced: (change: (draft: Settings) => void) => void
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null)
@@ -25,7 +23,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [platform, setPlatform] = useState<PlatformInfo | null>(null)
   const latest = useRef<Settings | null>(null)
-  const timer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
     Promise.all([app.getSettings(), app.catalog(), app.platform()]).then(([s, c, p]) => {
@@ -46,28 +43,19 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const apply = useCallback((change: (draft: Settings) => void, persist: "now" | "later") => {
+  const update = useCallback((change: (draft: Settings) => void) => {
     if (!latest.current) return
     const next = structuredClone(latest.current)
     change(next)
     latest.current = next
     setSettings(next)
-    window.clearTimeout(timer.current)
-    const save = () => app.updateSettings(latest.current!).catch((e) => console.error(e))
-    if (persist === "now") save()
-    else timer.current = window.setTimeout(save, 400)
+    app.updateSettings(next).catch((e) => console.error(e))
   }, [])
 
   if (!settings || !catalog || !platform) return null
   return (
     <SettingsContext.Provider
-      value={{
-        settings,
-        catalog,
-        platform,
-        update: (change) => apply(change, "now"),
-        updateDebounced: (change) => apply(change, "later"),
-      }}
+      value={{ settings, catalog, platform, update }}
     >
       {children}
     </SettingsContext.Provider>

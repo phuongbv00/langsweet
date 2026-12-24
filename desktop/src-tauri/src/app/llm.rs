@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use langsweet_core::llm::{ChatProvider, OpenAICompatibleProvider, ProviderConfig, build_provider};
+use langsweet_core::llm::{ChatProvider, LlmError, ModelInfo, OpenAICompatibleProvider, ProviderConfig, build_provider, list_models};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
@@ -99,6 +99,12 @@ fn key(app: &AppHandle, profile: Option<&Profile>) -> String {
 pub fn provider(app: &AppHandle, settings: &Settings, choice: &LlmChoice) -> Arc<dyn ChatProvider> {
     let profile = settings.profile_of(choice);
     build_provider(&config(profile, &choice.model), &key(app, profile), app.state::<Http>().0.clone())
+}
+
+/// The models `profile` can use, from its provider's `/models` endpoint.
+pub async fn models(app: &AppHandle, profile: &Profile) -> Result<Vec<ModelInfo>, LlmError> {
+    let client = app.state::<Http>().0.clone();
+    list_models(&config(Some(profile), ""), &key(app, Some(profile)), client).await
 }
 
 /// Whether `choice` has no profile, or a Claude profile without an API key (errors then point to Settings).

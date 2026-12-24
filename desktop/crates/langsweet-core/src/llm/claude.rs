@@ -2,6 +2,7 @@
 
 use serde_json::{Value, json};
 
+use super::models::Endpoint;
 use super::sse::SseEvent;
 use super::{ChatProvider, ChatRequest, HttpRequest, LlmError, StreamOutput, TextStream, stream_sse};
 
@@ -14,19 +15,14 @@ pub struct ClaudeProvider {
 
 impl ClaudeProvider {
     pub const ENDPOINT: &'static str = "https://api.anthropic.com/v1/messages";
+    pub const MODELS_ENDPOINT: &'static str = "https://api.anthropic.com/v1/models?limit=1000";
     pub const API_VERSION: &'static str = "2026-10-21";
     pub const DEFAULT_MODEL: &'static str = "claude-haiku-5-5";
     pub const FALLBACK_BETA: &'static str = "server-side-fallback-2026-07-01";
 
-    pub const PRESET_MODELS: &'static [(&'static str, &'static str)] = &[
-        ("claude-haiku-5-5", "Claude Haiku 5.5 — fast, cheap"),
-        ("claude-sonnet-5-5", "Claude Sonnet 5.5 — balanced"),
-        ("claude-opus-5-5", "Claude Opus 5.5 — most capable"),
-    ];
-
     /// Models that accept server-side refusal fallbacks (`fallbacks: "default"`).
     const FALLBACK_MODELS: &'static [&'static str] =
-        &["claude-sonnet-5-5", "claude-opus-5-5", "claude-opus-5", "claude-fable-5-2", "claude-fable-5-1"];
+        &["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-fable-5-2", "claude-fable-5-1"];
 
     /// Model families that accept `output_config.effort`.
     const EFFORT_MODEL_PREFIXES: &'static [&'static str] = &[
@@ -62,14 +58,19 @@ impl ClaudeProvider {
         &self.model
     }
 
-    pub fn make_request(&self, request: &ChatRequest) -> Result<HttpRequest, LlmError> {
+    fn headers(&self) -> Result<Vec<(&'static str, String)>, LlmError> {
         if self.api_key.is_empty() {
             return Err(LlmError::MissingApiKey { provider: "Claude".into() });
         }
-        let mut headers = vec![
-            ("x-api-key", self.api_key.clone()),
-            ("anthropic-version", Self::API_VERSION.to_string()),
-        ];
+        Ok(vec![("x-api-key", self.api_key.clone()), ("anthropic-version", Self::API_VERSION.to_string())])
+    }
+
+    pub fn models_request(&self) -> Result<Endpoint, LlmError> {
+        Ok(Endpoint { url: Self::MODELS_ENDPOINT.into(), headers: self.headers()? })
+    }
+
+    pub fn make_request(&self, request: &ChatRequest) -> Result<HttpRequest, LlmError> {
+        let mut headers = self.headers()?;
         let mut body = json!({
             "model": self.model,
             "max_tokens": request.max_tokens,
@@ -217,9 +218,11 @@ mod tests {
 
     #[test]
     fn sonnet_adds_fallbacks() {
-        let request = provider("k", "claude-sonnet-5-5").make_request(&ChatRequest::single("S", "t")).unwrap();
-        assert_eq!(request.header("anthropic-beta"), Some("server-side-fallback-2026-07-01"));
-        assert_eq!(request.body["fallbacks"], "default");
+        for model in ["claude-sonnet-5-6", "claude-sonnet-5-5"] {
+            let request = provider("k", model).make_request(&ChatRequest::single("S", "t")).unwrap();
+            assert_eq!(request.header("anthropic-beta"), Some("server-side-fallback-2026-07-01"));
+            assert_eq!(request.body["fallbacks"], "default");
+        }
     }
 
     #[test]

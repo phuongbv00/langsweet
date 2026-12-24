@@ -2,6 +2,7 @@
 
 mod claude;
 mod error;
+mod models;
 mod openai;
 pub mod sse;
 
@@ -16,6 +17,7 @@ pub use claude::ClaudeProvider;
 /// Re-exported so apps share the same HTTP client type.
 pub use reqwest;
 pub use error::{LlmError, http_error};
+pub use models::{ModelInfo, list_models};
 pub use openai::OpenAICompatibleProvider;
 use sse::{SseEvent, SseLineParser};
 

@@ -2,7 +2,7 @@
 
 A desktop translator for **macOS, Windows and Linux**: **select text in any app → press ⌥T / Alt+T → the translation streams into a popup right next to the pointer.**
 
-- Works with a **Claude API key** (default `claude-haiku-5-5`: fast and cheap; switch to Sonnet 5.5 / Opus 5.5 or enter any model ID).
+- Works with a **Claude API key** (default `claude-haiku-5-5`: fast and cheap; or pick any model from the list your account offers).
 - Or any **OpenAI-compatible** server: OpenAI, OpenRouter, Ollama, LM Studio…
 - **Providers**: Claude, OpenAI, OpenRouter, or any OpenAI-compatible server such as Ollama or LM Studio (Custom). Pick one and enter its key in Settings → Providers. Each feature (Selection, Screenshot) picks a provider and its own model, e.g. a cheap model for selections and a stronger one for screenshots.
 - Automatic language detection: foreign text → your language (Vietnamese by default), text already in your language → English. Change it in Settings, or pick a target language right in the popup.

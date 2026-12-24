@@ -45,9 +45,11 @@ export type Settings = {
   }
 }
 
+/** A model listed by a provider; `name` is the provider's own name for it. */
+export type ModelInfo = { id: string; name: string | null }
+
 export type Catalog = {
   languages: Language[]
-  claudePresets: { id: string; label: string }[]
   defaultSettings: Settings
   openAIDefaultBaseURL: string
   claudeDefaultModel: string
@@ -94,6 +96,8 @@ export const app = {
   getProfileKey: (id: string) => invoke<string>("app_profile_get_key", { id }),
   /** Shared: changes the key for every feature that uses this profile. */
   setProfileKey: (id: string, key: string) => invoke<void>("app_profile_set_key", { id, key }),
+  /** The models a profile can use, asked from its provider (`/models`). */
+  profileModels: (id: string) => invoke<ModelInfo[]>("app_profile_models", { id }),
   testConnection: (choice: LlmChoice) => invoke<string>("app_test_connection", { choice }),
   openSettings: () => invoke<void>("app_open_settings"),
   openAccessibilitySettings: () => invoke<void>("app_open_accessibility_settings"),
