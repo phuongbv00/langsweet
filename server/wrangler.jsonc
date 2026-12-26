@@ -11,10 +11,14 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Ledger"] }],
   "secrets": { "required": ["UPSTREAM_KEY", "TOKEN_SECRET"] },
   "vars": {
-    // Any OpenAI-compatible service. UPSTREAM_EXTRA is merged into each request.
-    "UPSTREAM_URL": "https://api.openai.com/v1",
-    "UPSTREAM_MODEL": "gpt-6-luna",
-    "UPSTREAM_EXTRA": { "reasoning_effort": "none", "store": false },
+    // "anthropic" (Claude) or "openai" (any OpenAI-compatible service, e.g. UPSTREAM_URL
+    // "https://api.openai.com/v1", UPSTREAM_MODEL "gpt-6-luna", UPSTREAM_EXTRA
+    // { "reasoning_effort": "none", "store": false }). UPSTREAM_EXTRA is merged into each
+    // request. Thinking is off, for speed; newer Sonnet and Opus models refuse that.
+    "UPSTREAM_API": "anthropic",
+    "UPSTREAM_URL": "https://api.anthropic.com",
+    "UPSTREAM_MODEL": "claude-haiku-5-5",
+    "UPSTREAM_EXTRA": { "thinking": { "type": "disabled" }, "output_config": { "effort": "low" } },
     // USD per million tokens of that model. Change them together with the model: the
     // budget is computed from them.
     "PRICE_INPUT": 0.1,

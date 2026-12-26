@@ -21,7 +21,7 @@ use super::settings::Settings;
 
 /// The server of LangSweet Free (`server/` in the repository), ending in `/v1`. Empty until it
 /// is deployed: the app then does not offer it.
-const FREE_URL: &str = "";
+const FREE_URL: &str = "https://langsweet-free.buiphuongaptutc.workers.dev/v1";
 
 /// `base_url` of the LangSweet Free profile. Not the server's address, so that it can move; and
 /// not a kind of its own, because older versions reset settings with a kind they do not know.

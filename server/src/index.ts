@@ -3,10 +3,9 @@
 // total. It never stores or logs the text.
 
 import { deviceOf, issueToken, networkOf } from "./token"
+import { type Message, open, UpstreamError } from "./upstream"
 
 export { Ledger } from "./ledger"
-
-type Message = { role: "system" | "user"; content: string }
 
 const ledgerOf = (env: Env) => env.LEDGER.get(env.LEDGER.idFromName("global"))
 
@@ -90,29 +89,12 @@ async function chat(request: Request, env: Env, ctx: ExecutionContext, device: s
   const settle = (input: number, output: number) => ledger.settle(reserved.id, input + output, cost(input, output))
 
   const abort = new AbortController()
-  let upstream: Response
+  let upstream: AsyncIterable<Uint8Array>
   try {
-    upstream = await fetch(`${env.UPSTREAM_URL}/chat/completions`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${env.UPSTREAM_KEY}`, "content-type": "application/json" },
-      body: JSON.stringify({
-        ...env.UPSTREAM_EXTRA,
-        model: env.UPSTREAM_MODEL,
-        messages,
-        max_completion_tokens: env.MAX_OUTPUT_TOKENS,
-        stream: true,
-        stream_options: { include_usage: true },
-      }),
-      signal: abort.signal,
-    })
-  } catch {
-    await settle(0, 0)
-    return fail(502, "upstream", "The translation service cannot be reached.")
-  }
-  if (!upstream.ok || !upstream.body) {
-    // Its message may describe our account: keep it here.
-    console.error(`upstream answered ${upstream.status}`)
-    await upstream.body?.cancel()
+    upstream = await open(env, messages, abort.signal)
+  } catch (error) {
+    // Only the status: the rest may describe our account.
+    console.error(error instanceof UpstreamError ? error.message : "upstream cannot be reached")
     await settle(0, 0)
     return fail(502, "upstream", "The translation service is not available right now.")
   }
@@ -120,7 +102,7 @@ async function chat(request: Request, env: Env, ctx: ExecutionContext, device: s
   // Read on independently of the client, so that a request it cancels is settled too.
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
   ctx.waitUntil(
-    relay(upstream.body, writable, abort).then(({ usage, outputBytes }) =>
+    relay(upstream, writable, abort).then(({ usage, outputBytes }) =>
       usage ? settle(usage.input, usage.output) : settle(guess(bytes), guess(outputBytes)),
     ),
   )
@@ -130,7 +112,7 @@ async function chat(request: Request, env: Env, ctx: ExecutionContext, device: s
 type Relayed = { usage: { input: number; output: number } | null; outputBytes: number }
 
 /** Copies the SSE stream to the client, reading the token usage on the way. */
-async function relay(from: ReadableStream<Uint8Array>, to: WritableStream<Uint8Array>, abort: AbortController): Promise<Relayed> {
+async function relay(from: AsyncIterable<Uint8Array>, to: WritableStream<Uint8Array>, abort: AbortController): Promise<Relayed> {
   const result: Relayed = { usage: null, outputBytes: 0 }
   const decoder = new TextDecoder()
   const writer = to.getWriter()

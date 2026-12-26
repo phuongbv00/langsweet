@@ -10,7 +10,7 @@ export type ProviderType = "free" | "claude" | "openai" | "openrouter" | "custom
 
 /** What using LangSweet Free means for the user's text (see server/). */
 export const FREE_NOTE =
-  "Free, with a daily limit and no API key. Your text goes through LangSweet's server to OpenAI to be translated; LangSweet does not store it."
+  "Free, with a daily limit and no API key. Your text goes through LangSweet's server to Anthropic (Claude) to be translated; LangSweet does not store it."
 
 /** The types a provider can be created with. Stored as a profile's `kind` and `baseURL`. */
 export const PROVIDERS: Record<ProviderType, { label: string; kind: ProviderKind; baseURL?: string; keyHint: string }> = {

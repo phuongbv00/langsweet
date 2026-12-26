@@ -1,6 +1,6 @@
 # LangSweet Free
 
-The proxy behind the app's "LangSweet Free" provider: a Cloudflare Worker that holds the real API key, so people can translate without one of their own.
+The proxy behind the app's "LangSweet Free" provider: a Cloudflare Worker that holds the real API key, so people can translate without one of their own. It uses Claude (`claude-haiku-5-5`); `UPSTREAM_API` in `wrangler.jsonc` switches it to OpenAI or any OpenAI-compatible service. The app is always answered in the OpenAI format.
 
 - `POST /v1/devices` issues an anonymous, signed device token.
 - `POST /v1/chat/completions` streams one translation (one system and one user message). The model, the output limit and everything else in the request are set here.
@@ -28,11 +28,11 @@ LANGSWEET_FREE_URL=http://localhost:8787/v1 npm run tauri dev
 
 ```bash
 npx wrangler login
-npx wrangler deploy --secrets-file <file>   # first time: a file with UPSTREAM_KEY=… and TOKEN_SECRET=…
+npx wrangler deploy --secrets-file <file>   # first time: a file with UPSTREAM_KEY=… (the Claude API key) and TOKEN_SECRET=…
 ```
 
 `TOKEN_SECRET` is any long random string (`openssl rand -base64 32`). Changing it gives every device a new token, and with it a new quota.
 
 Then put the Worker's address, with `/v1`, in `FREE_URL` (`desktop/src-tauri/src/app/llm.rs`). While that is empty, the app does not offer LangSweet Free.
 
-When you change `UPSTREAM_MODEL`, change `PRICE_INPUT` and `PRICE_OUTPUT` too: the budget is computed from them. When you change the service, also change `FREE_NOTE` (`desktop/src/windows/settings/profiles.tsx`), which tells users where their text goes.
+When you change `UPSTREAM_MODEL`, change `PRICE_INPUT` and `PRICE_OUTPUT` too: the budget is computed from them. When you change the service, change `UPSTREAM_API`, `UPSTREAM_URL`, `UPSTREAM_EXTRA` and the key with it, and `FREE_NOTE` (`desktop/src/windows/settings/profiles.tsx`), which tells users where their text goes.

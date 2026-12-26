@@ -9,11 +9,23 @@ const encoder = new TextEncoder()
 const upstream = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
 let env: Env
 
+const OPENAI = {
+  UPSTREAM_API: "openai",
+  UPSTREAM_URL: "https://api.openai.com/v1",
+  UPSTREAM_MODEL: "gpt-6-luna",
+  UPSTREAM_EXTRA: { reasoning_effort: "none", store: false },
+}
+/** As deployed: see wrangler.jsonc. */
+const useClaude = () => {
+  const { UPSTREAM_API, UPSTREAM_URL, UPSTREAM_MODEL, UPSTREAM_EXTRA } = testEnv
+  env = { ...env, UPSTREAM_API, UPSTREAM_URL, UPSTREAM_MODEL, UPSTREAM_EXTRA }
+}
+
 /** Each test has its own ledger, so its own budget. */
 beforeEach(() => {
   const ledger = testEnv.LEDGER.newUniqueId()
   const LEDGER = { idFromName: () => ledger, get: (id: DurableObjectId) => testEnv.LEDGER.get(id) } as unknown as Env["LEDGER"]
-  env = { ...testEnv, LEDGER } as Env
+  env = { ...testEnv, LEDGER, ...OPENAI } as unknown as Env
   upstream.mockReset().mockImplementation(async () => sse(answer("Xin chào", { prompt_tokens: 100, completion_tokens: 20 })))
   vi.stubGlobal("fetch", upstream)
 })
@@ -183,4 +195,94 @@ test("a cancelled translation stops the upstream and is settled by estimate", as
   const left = await remaining(token)
   expect(left).toBeLessThan(1)
   expect(left).toBeGreaterThan(0.99) // not the 4096 reserved
+})
+
+const claudeEvent = (event: { type: string; [key: string]: unknown }) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`
+const claude = (text: string, stop_reason = "end_turn") => [
+  claudeEvent({ type: "message_start", message: { id: "m", type: "message", role: "assistant", content: [], usage: { input_tokens: 100, output_tokens: 1 } } }),
+  claudeEvent({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }),
+  claudeEvent({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } }),
+  claudeEvent({ type: "content_block_stop", index: 0 }),
+  claudeEvent({ type: "message_delta", delta: { stop_reason }, usage: { output_tokens: 20 } }),
+  claudeEvent({ type: "message_stop" }),
+]
+
+test("Claude: sends a Messages request, answers in the OpenAI format, counts the real usage", async () => {
+  useClaude()
+  upstream.mockImplementation(async () => sse(claude("Xin chào")))
+  const token = await device()
+  const { status, body } = await finish(token)
+  expect(status).toBe(200)
+  const events = body.trim().split("\n\n").map((e) => e.replace("data: ", ""))
+  expect(events.at(-1)).toBe("[DONE]")
+  expect(JSON.parse(events[0]).choices[0].delta.content).toBe("Xin chào")
+  expect(await remaining(token)).toBeCloseTo(1 - 120 / 30000)
+
+  const [url, init] = upstream.mock.calls[0]
+  expect(String(url)).toBe("https://api.anthropic.com/v1/messages")
+  const headers = new Headers(init!.headers)
+  expect(headers.get("authorization")).toBe("Bearer upstream-key") // how the SDK sends an API key
+  expect(headers.get("anthropic-version")).toBeTruthy()
+  expect(JSON.parse(init!.body as string)).toEqual({
+    model: "claude-haiku-5-5",
+    max_tokens: 4096,
+    thinking: { type: "disabled" },
+    output_config: { effort: "low" },
+    system: "Translate",
+    messages: [{ role: "user", content: "Hello" }],
+    stream: true,
+  })
+})
+
+test("Claude: a refusal is reported and counted", async () => {
+  useClaude()
+  upstream.mockImplementation(async () => sse(claude("", "refusal")))
+  const token = await device()
+  const { body } = await finish(token)
+  expect(body).toContain('"error":{"message":"The model declined')
+  expect(await remaining(token)).toBeCloseTo(1 - 120 / 30000)
+})
+
+test("Claude: a failure costs nothing and stays private", async () => {
+  useClaude()
+  const token = await device()
+  for (const status of [400, 401, 529]) {
+    upstream.mockImplementation(async () =>
+      Response.json({ type: "error", error: { type: "x", message: "org-secret" } }, { status, headers: { "retry-after-ms": "1" } }),
+    )
+    const answer = await finish(token)
+    expect(answer.status).toBe(502)
+    expect(answer.body).not.toContain("org-secret")
+  }
+  upstream.mockRejectedValue(new Error("down"))
+  expect((await finish(token)).status).toBe(502)
+  expect(await remaining(token)).toBe(1)
+})
+
+test("Claude: a cancelled translation stops the upstream and is settled by estimate", async () => {
+  useClaude()
+  const token = await device()
+  let signal: AbortSignal | null | undefined
+  let sent = 0
+  upstream.mockImplementation(async (_, init) => {
+    signal = init!.signal
+    const [start, block, text] = claude("abc")
+    return new Response(
+      new ReadableStream({
+        async pull(controller) {
+          await new Promise((r) => setTimeout(r, 5))
+          controller.enqueue(encoder.encode([start, block][sent++] ?? text))
+        },
+      }),
+    )
+  })
+  const { response, done } = await translate(token)
+  const reader = response.body!.getReader()
+  await reader.read()
+  await reader.cancel()
+  await done()
+  expect(signal!.aborted).toBe(true)
+  const left = await remaining(token)
+  expect(left).toBeLessThan(1)
+  expect(left).toBeGreaterThan(0.99)
 })
