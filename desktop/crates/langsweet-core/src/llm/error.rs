@@ -5,6 +5,10 @@ pub enum LlmError {
     #[error("No API key for {provider}. Add one in Settings.")]
     MissingApiKey { provider: String },
 
+    /// The server has no default model and none was picked.
+    #[error("No model picked. Pick one in Settings → Providers.")]
+    MissingModel,
+
     #[error("Invalid base URL: {0}")]
     InvalidBaseUrl(String),
 
@@ -13,6 +17,10 @@ pub enum LlmError {
 
     #[error("{}", rate_limited(.retry_after))]
     RateLimited { retry_after: Option<String> },
+
+    /// LangSweet Free: today's quota (of this device, or of everyone) is used up.
+    #[error("LangSweet Free has reached today's limit. Try again in {}, or add a provider with your own API key.", wait(*.resets_in))]
+    FreeLimit { resets_in: u64 },
 
     #[error("The server is overloaded. Please try again.{}", suffix(.0))]
     Overloaded(Option<String>),
@@ -31,9 +39,9 @@ pub enum LlmError {
 }
 
 impl LlmError {
-    /// True for a missing key: the UI then offers to open Settings.
+    /// True when Settings can fix it (a missing key or model…): the UI then offers to open it.
     pub fn needs_settings(&self) -> bool {
-        matches!(self, Self::MissingApiKey { .. } | Self::Unauthorized(_) | Self::InvalidBaseUrl(_))
+        matches!(self, Self::MissingApiKey { .. } | Self::MissingModel | Self::FreeLimit { .. } | Self::Unauthorized(_) | Self::InvalidBaseUrl(_))
     }
 }
 
@@ -41,6 +49,14 @@ fn suffix(message: &Option<String>) -> String {
     match message {
         Some(m) if !m.is_empty() => format!("\n{m}"),
         _ => String::new(),
+    }
+}
+
+/// "about 5 hours", "20 minutes".
+fn wait(seconds: u64) -> String {
+    match seconds.div_ceil(60) {
+        minutes @ 0..90 => format!("{} minutes", minutes.max(2)),
+        minutes => format!("about {} hours", (minutes + 30) / 60),
     }
 }
 
@@ -129,6 +145,11 @@ mod tests {
             LlmError::Unauthorized(Some("bad".into())).to_string(),
             "The API key is invalid or lacks permission.\nbad"
         );
+        assert_eq!(
+            LlmError::FreeLimit { resets_in: 17000 }.to_string(),
+            "LangSweet Free has reached today's limit. Try again in about 5 hours, or add a provider with your own API key."
+        );
+        assert!(LlmError::FreeLimit { resets_in: 1200 }.to_string().contains("in 20 minutes,"));
         assert_eq!(LlmError::Api { status: None, message: "x".into() }.to_string(), "Error: x");
     }
 }

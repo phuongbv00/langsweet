@@ -10,7 +10,7 @@ export type ProviderKind = "claude" | "openAICompatible"
 
 export type ThemePreference = "system" | "light" | "dark"
 
-/** A provider account (app/llm.rs `Profile`), shared by features. Its API key is in the OS keychain. */
+/** A provider account (app/llm.rs `Profile`). Its API key is in the OS keychain. */
 export type Profile = {
   id: string
   label: string
@@ -19,16 +19,18 @@ export type Profile = {
   baseURL: string
 }
 
-/** `app_profiles` entry: a profile and where it is used. */
+/** `app_profiles` entry. */
 export type ProfileInfo = Profile & {
-  /** Feature titles, e.g. ["Selection", "Screenshot"]. */
-  usedBy: string[]
+  /** The one in use, by every feature. */
+  active: boolean
+  /** The model an empty choice means; null for a custom server. */
+  defaultModel: string | null
   hasKey: boolean
 }
 
-/** What a feature sends its requests to (app/llm.rs `LlmChoice`); each feature owns its own. */
+/** What a feature sends its requests to (app/llm.rs `LlmChoice`): the profile in use, and its own model. */
 export type LlmChoice = {
-  /** Profile id; null until one is picked. */
+  /** Profile id; null until there is one. Changed with `app.useProfile` only. */
   profile: string | null
   /** Empty = the provider's default model. */
   model: string
@@ -37,7 +39,7 @@ export type LlmChoice = {
 export type Settings = {
   version: number
   general: { primaryLanguage: string; theme: ThemePreference; checkUpdates: boolean }
-  /** Editable through `updateSettings`; add with `app.addProfile`. */
+  /** Not changed by `updateSettings`; see `app.saveProfile`, `useProfile`, `removeProfile`. */
   profiles: Profile[]
   features: {
     selection: { hotkey: string; llm: LlmChoice }
@@ -51,9 +53,16 @@ export type ModelInfo = { id: string; name: string | null }
 export type Catalog = {
   languages: Language[]
   defaultSettings: Settings
-  openAIDefaultBaseURL: string
-  claudeDefaultModel: string
-  openAIDefaultModel: string
+  /** Whether this build has LangSweet Free. */
+  freeAvailable: boolean
+}
+
+/** Mirrors `langsweet_core::llm::FreeQuota`. */
+export type FreeQuota = {
+  /** 0–1. */
+  remaining: number
+  /** Seconds until it is full again. */
+  resetsIn: number
 }
 
 export type PlatformInfo = {
@@ -89,17 +98,22 @@ export const app = {
   getSettings: () => invoke<Settings>("app_get_settings"),
   updateSettings: (settings: Settings) => invoke<Settings>("app_update_settings", { settings }),
   profiles: () => invoke<ProfileInfo[]>("app_profiles"),
-  /** `useFor`: a feature id that has no profile yet and should use the new one. */
-  addProfile: (profile: Omit<Profile, "id">, useFor: string | null) =>
-    invoke<Profile>("app_profile_add", { profile: { ...profile, id: "" }, useFor }),
-  /** Refused while a feature uses the profile. */
+  /** Adds a profile (empty id) or edits one; a null `key` leaves its API key as it is. */
+  saveProfile: (profile: Profile, key: string | null) => invoke<Profile>("app_profile_save", { profile, key }),
+  /** Switches every feature to this profile, with its default model. */
+  useProfile: (id: string) => invoke<void>("app_profile_use", { id }),
+  /** Removes a profile and its key; if it was in use, the first remaining one takes over. */
+  removeProfile: (id: string) => invoke<void>("app_profile_remove", { id }),
   getProfileKey: (id: string) => invoke<string>("app_profile_get_key", { id }),
-  /** Shared: changes the key for every feature that uses this profile. */
-  setProfileKey: (id: string, key: string) => invoke<void>("app_profile_set_key", { id, key }),
   /** The models a profile can use, asked from its provider (`/models`). */
   profileModels: (id: string) => invoke<ModelInfo[]>("app_profile_models", { id }),
+  /** Today's LangSweet Free quota; null before the first translation. */
+  freeQuota: () => invoke<FreeQuota | null>("app_free_quota"),
   testConnection: (choice: LlmChoice) => invoke<string>("app_test_connection", { choice }),
-  openSettings: () => invoke<void>("app_open_settings"),
+  /** `tab`: a Settings tab id, e.g. "providers"; omitted, Settings opens where it was. */
+  openSettings: (tab?: string) => invoke<void>("app_open_settings", { tab: tab ?? null }),
+  onSettingsTab: (handler: (tab: string) => void): Promise<UnlistenFn> =>
+    listen<string>("settings://tab", (e) => handler(e.payload)),
   openAccessibilitySettings: () => invoke<void>("app_open_accessibility_settings"),
   onSettingsChanged: (handler: (settings: Settings) => void): Promise<UnlistenFn> =>
     listen<Settings>("settings://changed", (e) => handler(e.payload)),

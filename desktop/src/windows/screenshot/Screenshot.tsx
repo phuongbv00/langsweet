@@ -269,7 +269,7 @@ function ErrorBanner({ view, floating }: { view: ScreenshotView; floating: boole
                   screenshot.openPermissionSettings()
                 } else {
                   screenshot.close()
-                  app.openSettings()
+                  app.openSettings("providers")
                 }
               }}
             >

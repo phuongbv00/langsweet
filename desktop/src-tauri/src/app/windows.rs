@@ -2,7 +2,7 @@
 //! "overlay" windows (the translation popup; later, live subtitles).
 
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
 pub const SETTINGS_LABEL: &str = "settings";
@@ -15,15 +15,27 @@ pub const FRAME_INSET: f64 = 12.0;
 /// How long a new Settings window may stay hidden before it is shown anyway.
 const SETTINGS_SHOW_FALLBACK: std::time::Duration = std::time::Duration::from_millis(1500);
 
+/// Tells an open Settings window which tab to show.
+pub const SETTINGS_TAB_EVENT: &str = "settings://tab";
+
 pub fn open_settings(app: &AppHandle) {
+    open_settings_at(app, None);
+}
+
+/// Opens Settings on `tab` (an id of Settings.tsx, e.g. "providers"), or where it was.
+pub fn open_settings_at(app: &AppHandle, tab: Option<&str>) {
     if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+        if let Some(tab) = tab {
+            let _ = window.emit(SETTINGS_TAB_EVENT, tab);
+        }
         return;
     }
     // Frameless: the page draws its own title bar, so it looks the same on every OS.
-    let result = WebviewWindowBuilder::new(app, SETTINGS_LABEL, WebviewUrl::App("settings.html".into()))
+    let page = tab.map_or_else(|| "settings.html".into(), |tab| format!("settings.html#{tab}"));
+    let result = WebviewWindowBuilder::new(app, SETTINGS_LABEL, WebviewUrl::App(page.into()))
         .title("LangSweet Settings")
         .inner_size(780.0 + 2.0 * FRAME_INSET, 560.0 + 2.0 * FRAME_INSET)
         .decorations(false)

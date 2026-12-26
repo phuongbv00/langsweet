@@ -1,0 +1,31 @@
+// The proxy behind the "LangSweet Free" provider. See README.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "langsweet-free",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // No request logs: they must never hold what people translate.
+  "observability": { "enabled": false },
+  "durable_objects": { "bindings": [{ "name": "LEDGER", "class_name": "Ledger" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Ledger"] }],
+  "secrets": { "required": ["UPSTREAM_KEY", "TOKEN_SECRET"] },
+  "vars": {
+    // Any OpenAI-compatible service. UPSTREAM_EXTRA is merged into each request.
+    "UPSTREAM_URL": "https://api.openai.com/v1",
+    "UPSTREAM_MODEL": "gpt-6-luna",
+    "UPSTREAM_EXTRA": { "reasoning_effort": "none", "store": false },
+    // USD per million tokens of that model. Change them together with the model: the
+    // budget is computed from them.
+    "PRICE_INPUT": 0.1,
+    "PRICE_OUTPUT": 0.5,
+    // Per UTC day.
+    "DEVICE_TOKENS": 30000,
+    "IP_TOKENS": 150000,
+    "IP_NEW_DEVICES": 10,
+    "BUDGET_USD": 1,
+    // Per request.
+    "MAX_INPUT_CHARS": 16000,
+    "MAX_OUTPUT_TOKENS": 4096
+  }
+}

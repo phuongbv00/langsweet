@@ -6,73 +6,46 @@ import { Spinner } from "@/components/ui/spinner"
 import { app, type LlmChoice, type Profile, type ProfileInfo, type ProviderKind } from "@/lib/ipc"
 import { useSettings } from "./context"
 
-export type ProviderType = "claude" | "openai" | "openrouter" | "custom"
+export type ProviderType = "free" | "claude" | "openai" | "openrouter" | "custom"
 
-/**
- * The providers offered in Settings. The user picks one and enters its key. Each is stored
- * as one profile (`kind`, `label`, `baseURL`), created the first time it is needed;
- * `providerOf` maps a profile back to its provider.
- */
-export const PROVIDERS: Record<
-  ProviderType,
-  {
-    label: string
-    kind: ProviderKind
-    baseURL?: string
-    keyHint: string
-    /** Whether an empty model works (the app's default exists there). */
-    hasDefaultModel: boolean
-  }
-> = {
-  claude: { label: "Claude", kind: "claude", keyHint: "Get one at console.anthropic.com → API Keys.", hasDefaultModel: true },
+/** What using LangSweet Free means for the user's text (see server/). */
+export const FREE_NOTE =
+  "Free, with a daily limit and no API key. Your text goes through LangSweet's server to OpenAI to be translated; LangSweet does not store it."
+
+/** The types a provider can be created with. Stored as a profile's `kind` and `baseURL`. */
+export const PROVIDERS: Record<ProviderType, { label: string; kind: ProviderKind; baseURL?: string; keyHint: string }> = {
+  free: {
+    label: "LangSweet Free",
+    kind: "openAICompatible",
+    baseURL: "langsweet://free", // FREE_BASE_URL in app/llm.rs
+    keyHint: "",
+  },
+  claude: { label: "Claude", kind: "claude", keyHint: "Get one at console.anthropic.com → API Keys." },
   openai: {
     label: "OpenAI",
     kind: "openAICompatible",
     baseURL: "https://api.openai.com/v1",
     keyHint: "Get one at platform.openai.com → API keys.",
-    hasDefaultModel: true,
   },
   openrouter: {
     label: "OpenRouter",
     kind: "openAICompatible",
     baseURL: "https://openrouter.ai/api/v1",
     keyHint: "Get one at openrouter.ai → Keys.",
-    hasDefaultModel: false,
   },
-  custom: {
-    label: "Custom",
-    kind: "openAICompatible",
-    keyHint: "Any OpenAI-compatible server, such as Ollama or LM Studio. The key is optional.",
-    hasDefaultModel: false,
-  },
+  custom: { label: "Custom", kind: "openAICompatible", keyHint: "Optional: local servers such as Ollama need none." },
 }
 
 export const PROVIDER_TYPES = Object.keys(PROVIDERS) as ProviderType[]
 
-const sameURL = (a: string, b: string) => a.trim().replace(/\/+$/, "") === b.replace(/\/+$/, "")
-
-/** Which provider a stored profile is: by its kind, then the label it was created with, then its URL. */
-export function providerOf(profile: Pick<Profile, "kind" | "label" | "baseURL">): ProviderType {
+/** The type of a stored profile, by its service and host (as `Service::of` in llm/openai.rs). */
+export function providerOf(profile: Pick<Profile, "kind" | "baseURL">): ProviderType {
   if (profile.kind === "claude") return "claude"
-  const byLabel = PROVIDER_TYPES.find((t) => t !== "claude" && PROVIDERS[t].label === profile.label)
-  if (byLabel) return byLabel
-  const byURL = PROVIDER_TYPES.find((t) => PROVIDERS[t].baseURL && sameURL(profile.baseURL, PROVIDERS[t].baseURL!))
-  return byURL ?? "custom"
-}
-
-/** The profile that stores `type` (the one a feature uses first, if there are several). */
-export function profileFor(profiles: ProfileInfo[], type: ProviderType): ProfileInfo | undefined {
-  const matching = profiles.filter((p) => providerOf(p) === type)
-  return matching.find((p) => p.usedBy.length > 0) ?? matching[0]
-}
-
-/** Creates the profile of `type`; with `useFor`, that feature switches to it. */
-export function createProviderProfile(type: ProviderType, baseURL?: string, useFor?: string) {
-  const provider = PROVIDERS[type]
-  return app.addProfile(
-    { label: provider.label, kind: provider.kind, baseURL: baseURL ?? provider.baseURL ?? "" },
-    useFor ?? null,
-  )
+  const url = profile.baseURL.trim()
+  if (url === PROVIDERS.free.baseURL) return "free"
+  if (!url) return "openai" // the backend's default
+  const host = URL.canParse(url) ? new URL(url).host : ""
+  return PROVIDER_TYPES.find((t) => PROVIDERS[t].baseURL && new URL(PROVIDERS[t].baseURL).host === host) ?? "custom"
 }
 
 export const KEY_STORE: Record<string, string> = {
@@ -81,23 +54,18 @@ export const KEY_STORE: Record<string, string> = {
   linux: "your keyring (Secret Service)",
 }
 
-/** The profiles with their usage, refreshed whenever settings change. */
+/** The profiles, loaded again whenever settings change (which every profile command does). */
 export function useProfiles() {
   const { settings } = useSettings()
   const [profiles, setProfiles] = useState<ProfileInfo[] | null>(null)
-  const [version, setVersion] = useState(0)
   useEffect(() => {
     let live = true
     app.profiles().then((p) => live && setProfiles(p))
     return () => {
       live = false
     }
-  }, [settings, version])
-  return { profiles, refresh: () => setVersion((v) => v + 1) }
-}
-
-export function list(names: string[]) {
-  return names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
+  }, [settings])
+  return profiles
 }
 
 type TestState = { kind: "idle" } | { kind: "running" } | { kind: "success" | "failure"; text: string }

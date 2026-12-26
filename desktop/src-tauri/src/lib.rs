@@ -30,10 +30,12 @@ pub fn run() {
             app::commands::app_get_settings,
             app::commands::app_update_settings,
             app::commands::app_profiles,
-            app::commands::app_profile_add,
+            app::commands::app_profile_save,
             app::commands::app_profile_get_key,
-            app::commands::app_profile_set_key,
+            app::commands::app_profile_use,
+            app::commands::app_profile_remove,
             app::commands::app_profile_models,
+            app::commands::app_free_quota,
             app::commands::app_test_connection,
             app::commands::app_open_settings,
             app::commands::app_open_accessibility_settings,
@@ -61,7 +63,7 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             let handle = app.handle().clone();
-            let settings = app::settings::load(&handle);
+            let (settings, first_launch) = app::settings::load(&handle);
             for feature in features::all() {
                 feature.setup(&handle)?;
             }
@@ -72,14 +74,18 @@ pub fn run() {
             if !app::accessibility_trusted() {
                 app::request_accessibility();
             }
+            if first_launch && let Err(error) = app::settings::update(&handle, settings.clone()) {
+                log::warn!("could not save the first settings: {error}");
+            }
             let args: Vec<String> = std::env::args().collect();
             if !handle_cli(&handle, &args, false) {
                 // Off the main thread: the credential store may show an access prompt.
                 let handle = handle.clone();
                 std::thread::spawn(move || {
                     let choices = settings.features.llm_choices();
-                    if choices.iter().any(|u| app::llm::missing_claude_key(&handle, &settings, u.choice)) {
-                        app::windows::open_settings(&handle); // first run: ask for a profile / API key
+                    if first_launch || choices.iter().any(|choice| app::llm::missing_claude_key(&handle, &settings, choice)) {
+                        // Ask for an API key; on the first launch, also to say what LangSweet Free does.
+                        app::windows::open_settings_at(&handle, Some("providers"));
                     }
                 });
             }

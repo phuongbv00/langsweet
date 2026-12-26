@@ -12,13 +12,14 @@ type Option = { id: string; title: string; detail?: string }
 
 /**
  * Picks one of the models the provider lists (its `/models` endpoint), fetched each time the
- * list opens. A typed ID that is not listed can be used too, for servers without a list.
+ * list opens. A typed ID that is not listed can be used too, once the list has loaded or failed.
  */
 export function ModelPicker({
   profileId,
   value,
   defaultModel,
   disabled,
+  label = "Model",
   onChange,
 }: {
   profileId: string
@@ -27,6 +28,8 @@ export function ModelPicker({
   /** The model an empty value means, if there is one. */
   defaultModel?: string
   disabled?: boolean
+  /** For screen readers. */
+  label?: string
   onChange: (model: string) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -63,7 +66,9 @@ export function ModelPicker({
     .filter((m) => words.every((w) => `${m.id} ${m.name ?? ""}`.toLowerCase().includes(w)))
     .map((m) => ({ id: m.id, title: m.name ?? m.id, detail: m.name && m.name !== m.id ? m.id : undefined }))
   if (!typed && defaultModel) options.unshift({ id: "", title: "Default", detail: defaultModel })
-  if (typed && !models?.some((m) => m.id === typed)) options.push({ id: typed, title: `Use “${typed}”` })
+  // Not while loading: Enter would then save half a name instead of picking the match.
+  const settled = models !== null || error !== ""
+  if (typed && settled && !models?.some((m) => m.id === typed)) options.push({ id: typed, title: `Use “${typed}”` })
 
   const pick = (id: string) => {
     setOpen(false)
@@ -84,7 +89,7 @@ export function ModelPicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="outline" className="w-56 justify-between font-normal" disabled={disabled} aria-label="Model">
+        <Button variant="outline" className="w-56 justify-between font-normal" disabled={disabled} aria-label={label}>
           <span className={cn("truncate", !value && "text-muted-foreground")}>{value || defaultModel || "Pick a model"}</span>
           <ChevronDown className="text-muted-foreground" />
         </Button>

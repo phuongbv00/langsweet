@@ -2,6 +2,7 @@
 
 mod claude;
 mod error;
+mod free;
 mod models;
 mod openai;
 pub mod sse;
@@ -17,6 +18,7 @@ pub use claude::ClaudeProvider;
 /// Re-exported so apps share the same HTTP client type.
 pub use reqwest;
 pub use error::{LlmError, http_error};
+pub use free::{FreeProvider, FreeQuota, TokenStore};
 pub use models::{ModelInfo, list_models};
 pub use openai::OpenAICompatibleProvider;
 use sse::{SseEvent, SseLineParser};
@@ -91,6 +93,18 @@ pub enum ProviderConfig {
     Claude { model: String },
     #[serde(rename_all = "camelCase")]
     OpenAICompatible { base_url: String, model: String },
+}
+
+impl ProviderConfig {
+    /// The model requests are sent to: the picked one, else the provider's default, if it has one.
+    pub fn model(&self) -> Option<String> {
+        let client = reqwest::Client::new();
+        let model = match self {
+            Self::Claude { model } => ClaudeProvider::new(client, "", model).model().to_string(),
+            Self::OpenAICompatible { base_url, model } => OpenAICompatibleProvider::new(client, base_url, "", model).model().to_string(),
+        };
+        (!model.is_empty()).then_some(model)
+    }
 }
 
 pub fn build_provider(config: &ProviderConfig, api_key: &str, client: reqwest::Client) -> Arc<dyn ChatProvider> {

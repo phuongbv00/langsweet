@@ -211,7 +211,7 @@ export function Popup() {
                       app.openAccessibilitySettings()
                     } else {
                       selection.close()
-                      app.openSettings()
+                      app.openSettings("providers")
                     }
                   }}
                 >

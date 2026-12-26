@@ -4,7 +4,7 @@ A desktop translator for **macOS, Windows and Linux**: **select text in any app 
 
 - Works with a **Claude API key** (default `claude-haiku-5-5`: fast and cheap; or pick any model from the list your account offers).
 - Or any **OpenAI-compatible** server: OpenAI, OpenRouter, Ollama, LM Studio…
-- **Providers**: Claude, OpenAI, OpenRouter, or any OpenAI-compatible server such as Ollama or LM Studio (Custom). Pick one and enter its key in Settings → Providers. Each feature (Selection, Screenshot) picks a provider and its own model, e.g. a cheap model for selections and a stronger one for screenshots.
+- **Providers**: Claude, OpenAI, OpenRouter, or any OpenAI-compatible server such as Ollama or LM Studio (Custom). Add as many as you like in Settings → Providers and switch between them with one click. Every feature uses the selected provider, each with its own model; switching starts them on that provider's lightest model (Claude Haiku, GPT Luna, DeepSeek Flash on OpenRouter).
 - Automatic language detection: foreign text → your language (Vietnamese by default), text already in your language → English. Change it in Settings, or pick a target language right in the popup.
 - Single words come with pronunciation, part of speech, meanings and examples.
 - Markdown in the translation is rendered; Copy keeps the raw Markdown.
@@ -40,7 +40,7 @@ Intel Macs are not built by CI; build from source on one.
 
    The builds are not signed with an Apple Developer ID or a Windows code-signing certificate yet, so macOS and Windows warn before the first launch: see [Opening an unsigned build](#opening-an-unsigned-build).
 2. **Allow access** (macOS): when asked, enable LangSweet in System Settings → Privacy & Security → **Accessibility**, so it can read the text you select.
-3. **Add your API key**: Settings opens on **Providers** the first time. Paste the key of the provider you use (Claude, OpenAI, OpenRouter, or Custom for a server such as Ollama) and click **Save**: a green tick means it worked. For OpenRouter and Custom, also enter the model name in the **Selection** (and **Screenshot**) tab.
+3. **Add your provider**: Settings opens on **Providers** the first time. Pick the type (Claude, OpenAI, OpenRouter, or Custom for a server such as Ollama), paste its API key and click **Add**: "Connected" means it worked. For Custom, also pick a model for each feature under **Models**.
 4. **Translate**: select text in any app and press **⌥T** (macOS) or **Alt+T** (Windows, Linux).
 
 LangSweet lives in the menu bar (macOS) or the system tray (Windows, Linux); open Settings from its icon.

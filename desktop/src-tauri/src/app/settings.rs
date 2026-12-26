@@ -2,8 +2,8 @@
 //!
 //! Every section has `#[serde(default)]`, so a file written by an older version (missing
 //! fields or whole sections) still loads; new features add their own section under
-//! [`FeatureSettings`], each with its own [`LlmChoice`] (profile + model). Provider profiles
-//! are shared, in `profiles`; their API keys are not stored here but in the OS keychain
+//! [`FeatureSettings`], each with its own [`LlmChoice`]: its own model, on the one profile
+//! every feature uses ([`Settings::use_profile`]). Profiles are in `profiles`; their API keys are not stored here but in the OS keychain
 //! ([`super::secrets`]).
 
 use std::sync::RwLock;
@@ -81,25 +81,15 @@ pub struct FeatureSettings {
     pub screenshot: ScreenshotSettings,
 }
 
-/// A model choice owned by a feature, for "used by …" in the Profiles tab.
-pub struct LlmUse<'a> {
-    /// Shown in Settings, e.g. "Selection".
-    pub title: &'static str,
-    pub choice: &'a LlmChoice,
-}
-
 impl FeatureSettings {
     /// Every model choice of every feature. A new feature lists its own here.
-    pub fn llm_choices(&self) -> Vec<LlmUse<'_>> {
-        vec![
-            LlmUse { title: "Selection", choice: &self.selection.llm },
-            LlmUse { title: "Screenshot", choice: &self.screenshot.llm },
-        ]
+    pub fn llm_choices(&self) -> Vec<&LlmChoice> {
+        vec![&self.selection.llm, &self.screenshot.llm]
     }
 
-    /// The same, by feature id, to change them.
-    pub fn llm_choices_mut(&mut self) -> Vec<(&'static str, &mut LlmChoice)> {
-        vec![("selection", &mut self.selection.llm), ("screenshot", &mut self.screenshot.llm)]
+    /// The same, in the same order, to change them.
+    fn llm_choices_mut(&mut self) -> Vec<&mut LlmChoice> {
+        vec![&mut self.selection.llm, &mut self.screenshot.llm]
     }
 }
 
@@ -132,18 +122,58 @@ impl Default for ScreenshotSettings {
 }
 
 impl Settings {
-    /// The titles of the features that use profile `id`.
-    pub fn profile_usage(&self, id: &str) -> Vec<&'static str> {
-        self.features
-            .llm_choices()
-            .into_iter()
-            .filter(|u| u.choice.profile.as_deref() == Some(id))
-            .map(|u| u.title)
-            .collect()
+    /// The settings of a new install: ready to translate with LangSweet Free, if there is one.
+    fn first(free: bool) -> Self {
+        let mut settings = Self::default();
+        if free {
+            settings.profiles.push(Profile::free());
+            settings.unify_profile();
+        }
+        settings
     }
 
-    /// Adds a profile (its API key is set separately).
-    pub fn add_profile(&mut self, mut profile: Profile) -> Profile {
+    /// The profile in use: every feature uses the same one, each with its own model.
+    pub fn active_profile(&self) -> Option<&Profile> {
+        self.features.llm_choices().into_iter().find_map(|choice| self.profile_of(choice))
+    }
+
+    /// Switches every feature to profile `id`, each back to the provider's default model
+    /// (another provider's models do not exist there). Does nothing to features already on it.
+    pub fn use_profile(&mut self, id: Option<&str>) {
+        for choice in self.features.llm_choices_mut() {
+            if choice.profile.as_deref() != id {
+                *choice = LlmChoice { profile: id.map(str::to_string), model: String::new() };
+            }
+        }
+    }
+
+    /// Puts every feature on one existing profile: the one in use, else the first.
+    fn unify_profile(&mut self) {
+        let id = self.active_profile().or(self.profiles.first()).map(|p| p.id.clone());
+        self.use_profile(id.as_deref());
+    }
+
+    /// Adds `profile` when its id is empty, else edits the one with that id (its name and base
+    /// URL; the service stays). The first profile is used right away. Returns it as stored.
+    pub fn save_profile(&mut self, mut profile: Profile) -> Result<Profile, String> {
+        profile.label = profile.label.trim().to_string();
+        profile.base_url = profile.base_url.trim().to_string();
+        if profile.label.is_empty() {
+            profile.label = profile.kind.label().into();
+        }
+        if profile.is_free() {
+            if self.profiles.iter().all(|p| !p.is_free()) {
+                self.profiles.push(Profile::free());
+                self.unify_profile();
+            }
+            return Ok(Profile::free());
+        }
+        if !profile.id.is_empty() {
+            let stored = self.profiles.iter_mut().find(|p| p.id == profile.id).ok_or("No such provider.")?;
+            stored.label = profile.label;
+            stored.base_url = profile.base_url;
+            return Ok(stored.clone());
+        }
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis())
@@ -152,27 +182,28 @@ impl Settings {
             .map(|n| format!("profile-{:x}", seed + n))
             .find(|id| self.profiles.iter().all(|p| &p.id != id))
             .unwrap();
-        profile.label = profile.label.trim().to_string();
-        if profile.label.is_empty() {
-            profile.label = format!("{} {}", profile.kind.label(), self.profiles.len() + 1);
-        }
         self.profiles.push(profile.clone());
-        profile
+        self.unify_profile();
+        Ok(profile)
     }
 
-    /// The settings sent by the Settings window, applied over `self`. Profiles can be edited
-    /// there (label, service, base URL) but not added or removed: adding goes through
-    /// [`Self::add_profile`] (and the keychain); the version stays as it is.
+    /// Removes profile `id`; if it was in use, the first remaining one takes over.
+    pub fn remove_profile(&mut self, id: &str) {
+        self.profiles.retain(|p| p.id != id);
+        self.unify_profile();
+    }
+
+    /// The settings sent by the Settings window, applied over `self`. The version, the
+    /// profiles and which one is in use stay as they are (the `app_profile_*` commands change
+    /// them); a model picked for another profile than the current one is dropped.
     pub fn merged_from_window(&self, mut incoming: Settings) -> Settings {
         incoming.version = self.version;
-        incoming.profiles = self
-            .profiles
-            .iter()
-            .map(|current| match incoming.profiles.iter().find(|p| p.id == current.id) {
-                Some(edited) => edited.clone(),
-                None => current.clone(),
-            })
-            .collect();
+        incoming.profiles = self.profiles.clone();
+        for (choice, current) in incoming.features.llm_choices_mut().into_iter().zip(self.features.llm_choices()) {
+            if choice.profile != current.profile {
+                *choice = current.clone();
+            }
+        }
         incoming
     }
 
@@ -193,11 +224,16 @@ impl SettingsState {
     }
 }
 
-pub fn load<R: Runtime>(app: &AppHandle<R>) -> Settings {
+/// Loads the settings; the flag is true on the first launch, when there were none.
+pub fn load<R: Runtime>(app: &AppHandle<R>) -> (Settings, bool) {
     let stored = app.store(STORE_FILE).ok().and_then(|store| store.get(STORE_KEY));
-    let settings = stored.map(parse).unwrap_or_default();
+    let first_launch = stored.is_none();
+    let settings = match stored {
+        Some(value) => parse(value),
+        None => Settings::first(super::llm::free_url().is_some()),
+    };
     *app.state::<SettingsState>().0.write().unwrap() = settings.clone();
-    settings
+    (settings, first_launch)
 }
 
 /// The settings in `value`; defaults when it cannot be read.
@@ -205,6 +241,7 @@ fn parse(value: serde_json::Value) -> Settings {
     match serde_json::from_value::<Settings>(value) {
         Ok(mut settings) => {
             settings.dedupe_profiles();
+            settings.unify_profile(); // versions before 0.1.6 had one profile per feature
             settings.version = CURRENT_VERSION;
             settings
         }
@@ -232,7 +269,7 @@ mod tests {
     use langsweet_core::llm::ProviderConfig;
     use serde_json::json;
 
-    /// A settings.json with two profiles, selection on the local one.
+    /// A settings.json from before 0.1.6: two profiles, selection on the local one.
     fn stored() -> serde_json::Value {
         json!({
             "version": 1,
@@ -278,58 +315,103 @@ mod tests {
             effective(&settings, &settings.features.selection.llm),
             ProviderConfig::OpenAICompatible { base_url: "http://localhost:11434/v1".into(), model: "llama3".into() }
         );
-        assert_eq!(effective(&settings, &settings.features.screenshot.llm), ProviderConfig::Claude { model: String::new() });
         assert_eq!(parse(serde_json::to_value(&settings).unwrap()), settings);
     }
 
     #[test]
-    fn features_choose_independently() {
+    fn older_settings_move_to_one_profile() {
+        let settings = parse(stored());
+        assert_eq!(settings.active_profile().unwrap().id, "p-local");
+        assert_eq!(settings.features.selection.llm.model, "llama3");
+        // Screenshot was on Claude: it follows, with the default model.
+        assert_eq!(settings.features.screenshot.llm, LlmChoice { profile: Some("p-local".into()), model: String::new() });
+
+        // A choice whose profile no longer exists does not count.
+        let mut value = stored();
+        value["features"]["selection"]["llm"]["profile"] = json!("gone");
+        assert_eq!(parse(value).active_profile().unwrap().id, "p-claude");
+        // Profiles but no choice: the first one.
+        let mut value = stored();
+        value["features"] = json!({});
+        assert_eq!(parse(value).active_profile().unwrap().id, "p-claude");
+    }
+
+    #[test]
+    fn switching_the_profile_resets_every_model() {
         let mut settings = parse(stored());
-        settings.features.selection.llm.model = "qwen3".into();
-        assert_eq!(settings.features.screenshot.llm.model, "");
-        settings.features.screenshot.llm.profile = Some("p-local".into());
-        assert_eq!(settings.features.selection.llm.model, "qwen3");
-        assert_eq!(settings.profile_usage("p-local"), ["Selection", "Screenshot"]);
-        assert!(settings.profile_usage("p-claude").is_empty());
+        settings.features.screenshot.llm.model = "qwen3".into();
+        settings.use_profile(Some("p-local")); // already in use: models stay
+        assert_eq!(settings.features.screenshot.llm.model, "qwen3");
+        assert_eq!(settings.features.selection.llm.model, "llama3");
+
+        settings.use_profile(Some("p-claude"));
+        for choice in settings.features.llm_choices() {
+            assert_eq!(choice, &LlmChoice { profile: Some("p-claude".into()), model: String::new() });
+        }
     }
 
     #[test]
     fn profiles() {
         let mut settings = Settings::default();
-        let work = settings.add_profile(new_profile("  Work  ", ProviderKind::Claude));
+        let work = settings.save_profile(new_profile("  Work  ", ProviderKind::Claude)).unwrap();
         assert_eq!(work.label, "Work");
         assert!(work.id.starts_with("profile-"));
-        let local = settings.add_profile(new_profile("", ProviderKind::OpenAICompatible));
+        assert_eq!(settings.active_profile(), Some(&work)); // the first one is used
+        settings.features.selection.llm.model = "claude-opus-5-6".into();
+
+        let local = settings.save_profile(new_profile("", ProviderKind::OpenAICompatible)).unwrap();
         assert_ne!(local.id, work.id);
-        assert_eq!(local.label, "OpenAI-compatible 2");
+        assert_eq!(local.label, "OpenAI-compatible");
+        assert_eq!(settings.active_profile(), Some(&work));
+        assert_eq!(settings.features.selection.llm.model, "claude-opus-5-6");
 
-        settings.features.selection.llm.profile = Some(work.id.clone());
-        settings.features.screenshot.llm.profile = Some(work.id.clone());
-        assert_eq!(settings.profile_usage(&work.id), ["Selection", "Screenshot"]);
-        assert!(settings.profile_usage(&local.id).is_empty());
-        assert_eq!(settings.profiles, [work.clone(), local]);
+        let edited = Profile { label: "Home".into(), base_url: " http://x/v1 ".into(), kind: ProviderKind::Claude, ..local.clone() };
+        let edited = settings.save_profile(edited).unwrap();
+        assert_eq!((edited.label.as_str(), edited.base_url.as_str()), ("Home", "http://x/v1"));
+        assert_eq!(edited.kind, ProviderKind::OpenAICompatible);
+        assert!(settings.save_profile(Profile { id: "gone".into(), ..Default::default() }).is_err());
 
-        // A choice whose profile no longer exists falls back to "no profile".
-        settings.features.selection.llm.profile = Some("gone".into());
-        assert!(settings.profile_of(&settings.features.selection.llm).is_none());
+        settings.remove_profile(&work.id);
+        assert_eq!(settings.active_profile(), Some(&edited));
+        assert_eq!(settings.features.selection.llm.model, "");
+        settings.remove_profile(&edited.id);
+        assert_eq!(settings.features.selection.llm, LlmChoice::default());
     }
 
     #[test]
-    fn the_window_edits_profiles_but_cannot_add_or_remove_them() {
+    fn a_new_install_uses_langsweet_free() {
+        assert_eq!(Settings::first(false), Settings::default());
+        let mut settings = Settings::first(true);
+        assert_eq!(settings.active_profile(), Some(&Profile::free()));
+        // There is only ever one, under a fixed id.
+        let again = Profile { id: String::new(), label: "Mine".into(), ..Profile::free() };
+        assert_eq!(settings.save_profile(again.clone()), Ok(Profile::free()));
+        assert_eq!(settings.profiles.len(), 1);
+        settings.remove_profile(llm::FREE_ID);
+        assert_eq!(settings.active_profile(), None);
+        settings.save_profile(again).unwrap();
+        assert_eq!(settings.active_profile(), Some(&Profile::free()));
+        // Existing settings do not change.
+        assert!(parse(stored()).profiles.iter().all(|p| !p.is_free()));
+        assert_eq!(parse(serde_json::to_value(&settings).unwrap()), settings);
+    }
+
+    #[test]
+    fn the_window_changes_models_but_not_profiles() {
         let current = parse(stored());
         let mut incoming = current.clone();
         incoming.version = 7;
         incoming.profiles[0].label = "Personal".into();
         incoming.profiles.remove(1);
-        incoming.profiles.push(Profile { id: "sneaky".into(), ..Default::default() });
         incoming.features.selection.llm.model = "gpt-5".into();
+        // From before a switch: the model belongs to another profile.
+        incoming.features.screenshot.llm = LlmChoice { profile: Some("p-claude".into()), model: "claude-opus-5-6".into() };
 
         let merged = current.merged_from_window(incoming);
         assert_eq!(merged.version, current.version);
-        let ids: Vec<&str> = merged.profiles.iter().map(|p| p.id.as_str()).collect();
-        assert_eq!(ids, ["p-claude", "p-local"]);
-        assert_eq!(merged.profiles[0].label, "Personal");
+        assert_eq!(merged.profiles, current.profiles);
         assert_eq!(merged.features.selection.llm.model, "gpt-5");
+        assert_eq!(merged.features.screenshot.llm, current.features.screenshot.llm);
     }
 
     #[test]
@@ -344,7 +426,7 @@ mod tests {
         assert_eq!(settings.profiles[0].base_url, "https://api.openai.com/v1");
         assert_eq!(settings.features.selection.llm.model, "");
         assert_eq!(settings.features.selection.hotkey, "Alt+KeyT");
-        assert_eq!(settings.features.screenshot.llm, LlmChoice::default());
+        assert_eq!(settings.features.screenshot.llm.model, "");
         assert_eq!(settings.version, CURRENT_VERSION);
     }
 

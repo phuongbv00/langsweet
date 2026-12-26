@@ -10,22 +10,63 @@ pub struct OpenAICompatibleProvider {
     client: reqwest::Client,
     base_url: String,
     api_key: String,
+    /// Empty when none was picked and the server has no default.
     model: String,
+}
+
+/// Servers the app knows; anything else is a custom one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Service {
+    OpenAI,
+    OpenRouter,
+    Custom,
+}
+
+impl Service {
+    fn of(base_url: &str) -> Self {
+        match reqwest::Url::parse(base_url).ok().as_ref().and_then(|u| u.host_str()) {
+            Some("api.openai.com") => Self::OpenAI,
+            Some("openrouter.ai") => Self::OpenRouter,
+            _ => Self::Custom,
+        }
+    }
 }
 
 impl OpenAICompatibleProvider {
     pub const DEFAULT_BASE_URL: &'static str = "https://api.openai.com/v1";
-    pub const DEFAULT_MODEL: &'static str = "gpt-4o-mini";
+    /// The lightest model of each known service.
+    const OPENAI_DEFAULT_MODEL: &'static str = "gpt-6-luna";
+    /// An OpenRouter alias of the newest DeepSeek Flash.
+    const OPENROUTER_DEFAULT_MODEL: &'static str = "~deepseek/deepseek-flash-latest";
 
     pub fn new(client: reqwest::Client, base_url: &str, api_key: &str, model: &str) -> Self {
-        let base_url = base_url.trim();
-        let model = model.trim();
+        let base_url = match base_url.trim() {
+            "" => Self::DEFAULT_BASE_URL,
+            url => url,
+        };
+        let model = match model.trim() {
+            "" => Self::default_model(base_url).unwrap_or_default(),
+            model => model,
+        };
         Self {
             client,
-            base_url: if base_url.is_empty() { Self::DEFAULT_BASE_URL.into() } else { base_url.into() },
+            base_url: base_url.into(),
             api_key: api_key.trim().to_string(),
-            model: if model.is_empty() { Self::DEFAULT_MODEL.into() } else { model.into() },
+            model: model.into(),
         }
+    }
+
+    /// The model used when none is picked; `None` for a custom server, whose models are unknown.
+    fn default_model(base_url: &str) -> Option<&'static str> {
+        match Service::of(base_url) {
+            Service::OpenAI => Some(Self::OPENAI_DEFAULT_MODEL),
+            Service::OpenRouter => Some(Self::OPENROUTER_DEFAULT_MODEL),
+            Service::Custom => None,
+        }
+    }
+
+    pub fn model(&self) -> &str {
+        &self.model
     }
 
     /// The URL of `path` and the auth headers.
@@ -50,9 +91,19 @@ impl OpenAICompatibleProvider {
 
     pub fn make_request(&self, request: &ChatRequest) -> Result<HttpRequest, LlmError> {
         let Endpoint { url, headers } = self.endpoint("chat/completions")?;
+        if self.model.is_empty() {
+            return Err(LlmError::MissingModel);
+        }
         let mut messages = vec![json!({ "role": "system", "content": request.system })];
         messages.extend(request.messages.iter().map(|m| json!(m)));
-        let body = json!({ "model": self.model, "stream": true, "messages": messages });
+        let mut body = json!({ "model": self.model, "stream": true, "messages": messages });
+        // The default models reason before they answer, which only delays a translation. Other
+        // models are left alone: some refuse the setting.
+        match Service::of(&self.base_url) {
+            Service::OpenAI if self.model == Self::OPENAI_DEFAULT_MODEL => body["reasoning_effort"] = json!("none"),
+            Service::OpenRouter if self.model == Self::OPENROUTER_DEFAULT_MODEL => body["reasoning"] = json!({ "effort": "none" }),
+            _ => {}
+        }
         Ok(HttpRequest { url, headers, body })
     }
 
@@ -76,7 +127,12 @@ impl OpenAICompatibleProvider {
 
 impl ChatProvider for OpenAICompatibleProvider {
     fn display_name(&self) -> String {
-        format!("OpenAI-compatible · {}", self.model)
+        let service = match Service::of(&self.base_url) {
+            Service::OpenAI => "OpenAI",
+            Service::OpenRouter => "OpenRouter",
+            Service::Custom => "OpenAI-compatible",
+        };
+        if self.model.is_empty() { service.into() } else { format!("{service} · {}", self.model) }
     }
 
     fn stream(&self, request: ChatRequest) -> TextStream {
@@ -112,7 +168,25 @@ mod tests {
         let request = provider.make_request(&ChatRequest::single("S", "t")).unwrap();
         assert_eq!(request.url, "https://api.openai.com/v1/chat/completions");
         assert_eq!(request.header("authorization"), Some("Bearer sk"));
-        assert_eq!(request.body["model"], "gpt-4o-mini");
+        assert_eq!(request.body["model"], "gpt-6-luna");
+        assert_eq!(request.body["reasoning_effort"], "none");
+    }
+
+    #[test]
+    fn default_models_do_not_reason() {
+        let body = |url: &str, model: &str| {
+            let provider = OpenAICompatibleProvider::new(http_client(), url, "k", model);
+            provider.make_request(&ChatRequest::single("S", "t")).map(|r| r.body)
+        };
+        let openrouter = body("https://openrouter.ai/api/v1", "").unwrap();
+        assert_eq!(openrouter["model"], "~deepseek/deepseek-flash-latest");
+        assert_eq!(openrouter["reasoning"]["effort"], "none");
+        // Another model may refuse the setting.
+        let picked = body("https://openrouter.ai/api/v1", "openai/gpt-5").unwrap();
+        assert!(picked.get("reasoning").is_none() && picked.get("reasoning_effort").is_none());
+        // A custom server has no default model.
+        assert_eq!(body("http://localhost:11434/v1", " "), Err(LlmError::MissingModel));
+        assert!(LlmError::MissingModel.needs_settings());
     }
 
     #[test]

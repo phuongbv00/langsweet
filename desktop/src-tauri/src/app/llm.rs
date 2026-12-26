@@ -1,22 +1,41 @@
 //! Provider profiles and each feature's model choice.
 //!
 //! A [`Profile`] is a provider account: service, base URL, and an API key (in the OS keychain
-//! under account = the profile id, see [`super::secrets`]). Profiles are shared: they are
-//! managed in their own Settings tab, and any number of features may use one.
+//! under account = the profile id, see [`super::secrets`]). The user creates any number of
+//! them in the Providers tab and picks the one in use, which every feature then uses.
 //!
-//! Every feature owns its own [`LlmChoice`] in its settings section: which profile, and which
-//! model. So changing one feature's model or profile never affects another feature; editing a
-//! profile (its key, base URL…) affects every feature that uses it, which the UI points out.
+//! Every feature owns its own [`LlmChoice`] in its settings section: that profile, and the
+//! feature's own model. So changing one feature's model never affects another feature;
+//! switching the profile puts every feature on the new one's default model
+//! ([`Settings::use_profile`]).
 
 use std::sync::Arc;
 
-use langsweet_core::llm::{ChatProvider, LlmError, ModelInfo, OpenAICompatibleProvider, ProviderConfig, build_provider, list_models};
+use langsweet_core::llm::{ChatProvider, FreeProvider, LlmError, ModelInfo, OpenAICompatibleProvider, ProviderConfig, TokenStore, build_provider, list_models};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
 use super::Http;
 use super::secrets::Secrets;
 use super::settings::Settings;
+
+/// The server of LangSweet Free (`server/` in the repository), ending in `/v1`. Empty until it
+/// is deployed: the app then does not offer it.
+const FREE_URL: &str = "";
+
+/// `base_url` of the LangSweet Free profile. Not the server's address, so that it can move; and
+/// not a kind of its own, because older versions reset settings with a kind they do not know.
+pub const FREE_BASE_URL: &str = "langsweet://free";
+
+/// The id of that profile. Fixed, so the device token (its keychain entry) and with it the
+/// day's quota stay when the profile is removed and added again.
+pub const FREE_ID: &str = "langsweet-free";
+
+/// Where LangSweet Free is; a debug build can be pointed elsewhere with `LANGSWEET_FREE_URL`.
+pub fn free_url() -> Option<String> {
+    let url = if cfg!(debug_assertions) { std::env::var("LANGSWEET_FREE_URL").ok() } else { None };
+    Some(url.unwrap_or_else(|| FREE_URL.into())).filter(|url| !url.is_empty())
+}
 
 /// Id of a profile, also the keychain account of its API key.
 pub type ProfileId = String;
@@ -62,6 +81,38 @@ impl Default for Profile {
     }
 }
 
+impl Profile {
+    /// The LangSweet Free profile (there is at most one).
+    pub fn free() -> Self {
+        Self {
+            id: FREE_ID.into(),
+            label: FreeProvider::NAME.into(),
+            kind: ProviderKind::OpenAICompatible,
+            base_url: FREE_BASE_URL.into(),
+        }
+    }
+
+    pub fn is_free(&self) -> bool {
+        self.base_url == FREE_BASE_URL
+    }
+}
+
+/// The device token, in the keychain like an API key.
+struct FreeToken(AppHandle);
+
+impl TokenStore for FreeToken {
+    fn get(&self) -> String {
+        self.0.state::<Secrets>().get(FREE_ID)
+    }
+    fn set(&self, token: &str) {
+        self.0.state::<Secrets>().remember(FREE_ID, token);
+    }
+}
+
+pub fn free_provider(app: &AppHandle) -> FreeProvider {
+    FreeProvider::new(app.state::<Http>().0.clone(), &free_url().unwrap_or_default(), Arc::new(FreeToken(app.clone())))
+}
+
 /// What a feature sends its requests to. Reusable by any feature, which may own several.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -98,6 +149,9 @@ fn key(app: &AppHandle, profile: Option<&Profile>) -> String {
 /// The provider a feature uses, with the key of its profile.
 pub fn provider(app: &AppHandle, settings: &Settings, choice: &LlmChoice) -> Arc<dyn ChatProvider> {
     let profile = settings.profile_of(choice);
+    if profile.is_some_and(Profile::is_free) {
+        return Arc::new(free_provider(app));
+    }
     build_provider(&config(profile, &choice.model), &key(app, profile), app.state::<Http>().0.clone())
 }
 
