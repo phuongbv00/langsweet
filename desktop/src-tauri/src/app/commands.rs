@@ -20,8 +20,6 @@ use super::updater::{self, UpdateView, UpdaterState};
 pub struct Catalog {
     languages: &'static [Language],
     default_settings: Settings,
-    /// Whether this build has LangSweet Free.
-    free_available: bool,
 }
 
 #[tauri::command]
@@ -29,7 +27,6 @@ pub fn app_catalog() -> Catalog {
     Catalog {
         languages: Language::all(),
         default_settings: Settings::default(),
-        free_available: llm::free_url().is_some(),
     }
 }
 
@@ -151,14 +148,15 @@ pub fn app_profile_use(app: AppHandle, id: String) -> Result<(), String> {
     save(&app, settings).map(|_| ())
 }
 
-/// Removes profile `id` and its API key (the device token of LangSweet Free stays).
+/// Removes profile `id` and its API key. LangSweet Free is built in and stays.
 #[tauri::command]
 pub fn app_profile_remove(app: AppHandle, id: String) -> Result<(), String> {
     let state = app.state::<SettingsState>();
     known(&state, &id)?;
-    if id != llm::FREE_ID {
-        app.state::<Secrets>().set(&id, "")?;
+    if id == llm::FREE_ID {
+        return Err("LangSweet Free is built in.".into());
     }
+    app.state::<Secrets>().set(&id, "")?;
     let mut settings = state.get();
     settings.remove_profile(&id);
     save(&app, settings).map(|_| ())

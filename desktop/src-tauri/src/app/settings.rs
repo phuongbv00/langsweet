@@ -122,14 +122,14 @@ impl Default for ScreenshotSettings {
 }
 
 impl Settings {
-    /// The settings of a new install: ready to translate with LangSweet Free, if there is one.
-    fn first(free: bool) -> Self {
-        let mut settings = Self::default();
-        if free {
-            settings.profiles.push(Profile::free());
-            settings.unify_profile();
-        }
-        settings
+    /// Puts LangSweet Free, which is built in, first in the list. The profile in use stays;
+    /// without one, it is LangSweet Free from now on, and the result is true.
+    fn with_free(&mut self) -> bool {
+        self.profiles.retain(|p| !p.is_free());
+        self.profiles.insert(0, Profile::free());
+        let unset = self.active_profile().is_none();
+        self.unify_profile();
+        unset
     }
 
     /// The profile in use: every feature uses the same one, each with its own model.
@@ -147,9 +147,11 @@ impl Settings {
         }
     }
 
-    /// Puts every feature on one existing profile: the one in use, else the first.
+    /// Puts every feature on one existing profile: the one in use, else the first of the
+    /// user's own, else LangSweet Free.
     fn unify_profile(&mut self) {
-        let id = self.active_profile().or(self.profiles.first()).map(|p| p.id.clone());
+        let own = self.profiles.iter().find(|p| !p.is_free());
+        let id = self.active_profile().or(own).or(self.profiles.first()).map(|p| p.id.clone());
         self.use_profile(id.as_deref());
     }
 
@@ -161,12 +163,8 @@ impl Settings {
         if profile.label.is_empty() {
             profile.label = profile.kind.label().into();
         }
-        if profile.is_free() {
-            if self.profiles.iter().all(|p| !p.is_free()) {
-                self.profiles.push(Profile::free());
-                self.unify_profile();
-            }
-            return Ok(Profile::free());
+        if profile.is_free() || profile.id == super::llm::FREE_ID {
+            return Err("LangSweet Free is built in.".into());
         }
         if !profile.id.is_empty() {
             let stored = self.profiles.iter_mut().find(|p| p.id == profile.id).ok_or("No such provider.")?;
@@ -187,9 +185,9 @@ impl Settings {
         Ok(profile)
     }
 
-    /// Removes profile `id`; if it was in use, the first remaining one takes over.
+    /// Removes profile `id`, but not LangSweet Free; if it was in use, another one takes over.
     pub fn remove_profile(&mut self, id: &str) {
-        self.profiles.retain(|p| p.id != id);
+        self.profiles.retain(|p| p.id != id || p.is_free());
         self.unify_profile();
     }
 
@@ -224,30 +222,38 @@ impl SettingsState {
     }
 }
 
-/// Loads the settings; the flag is true on the first launch, when there were none.
+/// Loads the settings; the flag is true when LangSweet Free was just chosen for the user: on
+/// the first launch, or when no provider was set up yet.
 pub fn load<R: Runtime>(app: &AppHandle<R>) -> (Settings, bool) {
     let stored = app.store(STORE_FILE).ok().and_then(|store| store.get(STORE_KEY));
     let first_launch = stored.is_none();
-    let settings = match stored {
-        Some(value) => parse(value),
-        None => Settings::first(super::llm::free_url().is_some()),
-    };
+    let read = stored.map(read);
+    let unreadable = matches!(read, Some(None));
+    let mut settings = read.flatten().unwrap_or_default();
+    let introduce = (super::llm::free_url().is_some() && settings.with_free()) || first_launch;
     *app.state::<SettingsState>().0.write().unwrap() = settings.clone();
-    (settings, first_launch)
+    // Not over a file that could not be read: it stays until the user changes something.
+    if introduce
+        && !unreadable
+        && let Err(error) = update(app, settings.clone())
+    {
+        log::warn!("could not save the first settings: {error}");
+    }
+    (settings, introduce)
 }
 
-/// The settings in `value`; defaults when it cannot be read.
-fn parse(value: serde_json::Value) -> Settings {
+/// The settings in `value`; none when it cannot be read.
+fn read(value: serde_json::Value) -> Option<Settings> {
     match serde_json::from_value::<Settings>(value) {
         Ok(mut settings) => {
             settings.dedupe_profiles();
             settings.unify_profile(); // versions before 0.1.6 had one profile per feature
             settings.version = CURRENT_VERSION;
-            settings
+            Some(settings)
         }
         Err(error) => {
             log::warn!("settings.json is unreadable, using defaults: {error}");
-            Settings::default()
+            None
         }
     }
 }
@@ -268,6 +274,10 @@ mod tests {
     use crate::app::llm::{self, ProviderKind};
     use langsweet_core::llm::ProviderConfig;
     use serde_json::json;
+
+    fn parse(value: serde_json::Value) -> Settings {
+        read(value).unwrap_or_default()
+    }
 
     /// A settings.json from before 0.1.6: two profiles, selection on the local one.
     fn stored() -> serde_json::Value {
@@ -379,21 +389,43 @@ mod tests {
     }
 
     #[test]
-    fn a_new_install_uses_langsweet_free() {
-        assert_eq!(Settings::first(false), Settings::default());
-        let mut settings = Settings::first(true);
+    fn langsweet_free_is_built_in() {
+        // A new install, or one that never had a provider, translates with it.
+        let mut settings = Settings::default();
+        assert!(settings.with_free());
+        assert_eq!(settings.profiles, [Profile::free()]);
         assert_eq!(settings.active_profile(), Some(&Profile::free()));
-        // There is only ever one, under a fixed id.
-        let again = Profile { id: String::new(), label: "Mine".into(), ..Profile::free() };
-        assert_eq!(settings.save_profile(again.clone()), Ok(Profile::free()));
-        assert_eq!(settings.profiles.len(), 1);
+
+        // It cannot be added, edited or removed.
+        assert!(settings.save_profile(Profile::free()).is_err());
+        assert!(settings.save_profile(Profile { base_url: "http://x/v1".into(), ..Profile::free() }).is_err());
         settings.remove_profile(llm::FREE_ID);
-        assert_eq!(settings.active_profile(), None);
-        settings.save_profile(again).unwrap();
         assert_eq!(settings.active_profile(), Some(&Profile::free()));
-        // Existing settings do not change.
-        assert!(parse(stored()).profiles.iter().all(|p| !p.is_free()));
-        assert_eq!(parse(serde_json::to_value(&settings).unwrap()), settings);
+    }
+
+    #[test]
+    fn an_update_keeps_the_provider_in_use() {
+        let mut settings = parse(stored());
+        settings.features.selection.llm.model = "m".into();
+        let before = settings.clone();
+        assert!(!settings.with_free());
+        assert_eq!(settings.features, before.features);
+        assert!(settings.profiles[0].is_free());
+        assert_eq!(settings.profiles[1..], before.profiles);
+        // Every launch does it again; one added by hand (0.1.7) moves to the top.
+        let once = settings.clone();
+        settings.profiles.rotate_left(1);
+        assert!(!settings.with_free());
+        assert_eq!(settings, once);
+
+        // Another provider of the user's own takes over before LangSweet Free does.
+        let own: Vec<_> = before.profiles.iter().map(|p| p.id.clone()).collect();
+        let active = settings.active_profile().unwrap().id.clone();
+        let other = own.iter().find(|id| **id != active).unwrap();
+        settings.remove_profile(&active);
+        assert_eq!(settings.active_profile().map(|p| &p.id), Some(other));
+        settings.remove_profile(other);
+        assert_eq!(settings.active_profile(), Some(&Profile::free()));
     }
 
     #[test]

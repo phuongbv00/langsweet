@@ -1,10 +1,11 @@
-import { CircleCheck, CircleX, Pencil, Plus } from "lucide-react"
+import { CircleCheck, CircleX, Info, Pencil, Plus } from "lucide-react"
 import { useEffect, useState, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { featureLlms, type FeatureLlm } from "@/features/llm"
 import { app, type FreeQuota, type ProfileInfo } from "@/lib/ipc"
 import { cn } from "@/lib/utils"
@@ -21,7 +22,7 @@ type Check = { kind: "busy" } | { kind: "ok" } | { kind: "error"; text: string }
  * Switching provider puts every feature on the new one's default (lightest) model.
  */
 export function ProvidersSettings() {
-  const { platform, catalog } = useSettings()
+  const { platform } = useSettings()
   const profiles = useProfiles()
   /** The profile id being edited, or "new". */
   const [editing, setEditing] = useState<string | null>(null)
@@ -30,10 +31,6 @@ export function ProvidersSettings() {
   if (!profiles) return null
   const active = profiles.find((p) => p.active)
   const adding = editing === "new" || profiles.length === 0
-  // One LangSweet Free is enough: it has no settings.
-  const types = PROVIDER_TYPES.filter(
-    (t) => t !== "free" || (catalog.freeAvailable && !profiles.some((p) => providerOf(p) === "free")),
-  )
   const setCheck = (id: string, check: Check) => setChecks((all) => ({ ...all, [id]: check }))
 
   const onSaved = async (id: string) => {
@@ -60,7 +57,7 @@ export function ProvidersSettings() {
           <div role="radiogroup" aria-label="Provider in use" className="divide-y">
             {profiles.map((profile) =>
               editing === profile.id ? (
-                <ProviderForm key={profile.id} types={types} profile={profile} onCancel={() => setEditing(null)} onSaved={onSaved} />
+                <ProviderForm key={profile.id} profile={profile} onCancel={() => setEditing(null)} onSaved={onSaved} />
               ) : (
                 <ProviderRow
                   key={profile.id}
@@ -73,7 +70,7 @@ export function ProvidersSettings() {
           </div>
         )}
         {adding ? (
-          <ProviderForm types={types} onCancel={profiles.length > 0 ? () => setEditing(null) : undefined} onSaved={onSaved} />
+          <ProviderForm onCancel={profiles.length > 0 ? () => setEditing(null) : undefined} onSaved={onSaved} />
         ) : (
           <div className="py-3">
             <Button variant="outline" onClick={() => setEditing("new")}>
@@ -112,15 +109,7 @@ function ProviderRow({ profile, check, onEdit }: { profile: ProfileInfo; check?:
         <CircleX className="mt-0.5 size-3.5 shrink-0" /> {check.text}
       </span>
     ) : type === "free" ? (
-      <>
-        {quota && (
-          <span className={cn("block text-foreground", quota.remaining === 0 && "text-destructive")}>
-            {quota.remaining === 0 ? "Used up" : `${Math.max(1, Math.round(quota.remaining * 100))}% left`} today, full again at{" "}
-            {resetTime(quota)}
-          </span>
-        )}
-        {FREE_NOTE}
-      </>
+      <FreeUsage quota={quota} />
     ) : !profile.hasKey && type !== "custom" ? (
       <span className="text-destructive">No API key yet</span>
     ) : (
@@ -145,24 +134,73 @@ function ProviderRow({ profile, check, onEdit }: { profile: ProfileInfo; check?:
         >
           {profile.active && <span className="size-1.5 rounded-full bg-primary-foreground" />}
         </span>
-        <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate text-sm">{profile.label}</span>
           {status && <span className="text-[13px] leading-snug break-words text-muted-foreground">{status}</span>}
         </span>
       </button>
-      <Button variant="ghost" size="icon-sm" aria-label={`Edit ${profile.label}`} title="Edit" onClick={onEdit}>
-        <Pencil />
-      </Button>
+      {/* LangSweet Free is built in and has no settings. */}
+      {type === "free" ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label={`About ${profile.label}`}>
+              <Info />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom" align="end">{FREE_NOTE}</TooltipContent>
+        </Tooltip>
+      ) : (
+        <Button variant="ghost" size="icon-sm" aria-label={`Edit ${profile.label}`} title="Edit" onClick={onEdit}>
+          <Pencil />
+        </Button>
+      )}
     </div>
+  )
+}
+
+/** Today's quota as a bar; null = nothing used yet, undefined = unknown, so no bar. */
+function FreeUsage({ quota }: { quota?: FreeQuota | null }) {
+  const used = quota ? 1 - quota.remaining : 0
+  // Never "0%" once something is used, nor "100%" while something is left.
+  const percent = used <= 0 ? 0 : used >= 1 ? 100 : Math.min(99, Math.max(1, Math.round(used * 100)))
+  const full = percent === 100
+  return (
+    <span className="flex flex-col gap-1.5">
+      <span className="flex justify-between gap-3">
+        <span>Free with a daily limit</span>
+        {quota !== undefined && (
+          <span className="flex gap-2 tabular-nums">
+            {quota && percent > 0 && <span>Resets at {resetTime(quota)}</span>}
+            <span className={cn(full && "text-destructive")}>{percent}%</span>
+          </span>
+        )}
+      </span>
+      {quota !== undefined && (
+        <span
+          role="progressbar"
+          aria-label="Daily limit used"
+          aria-valuenow={percent}
+          className="h-1.5 overflow-hidden rounded-full bg-muted"
+        >
+          <span
+            className={cn("block h-full rounded-full transition-[width]", full ? "bg-destructive" : "bg-primary")}
+            style={{ width: `${percent}%` }}
+          />
+        </span>
+      )}
+    </span>
   )
 }
 
 const resetTime = (quota: FreeQuota) =>
   new Date(Date.now() + quota.resetsIn * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
 
-/** Today's quota, asked again when the window comes back to the front; null when unknown. */
+/**
+ * Today's quota, asked again when the window comes back to the front; null before the first
+ * translation, undefined when unknown.
+ */
 function useFreeQuota(enabled: boolean) {
-  const [quota, setQuota] = useState<FreeQuota | null>(null)
+  const [quota, setQuota] = useState<FreeQuota | null>()
   useEffect(() => {
     if (!enabled) return
     let live = true
@@ -178,23 +216,22 @@ function useFreeQuota(enabled: boolean) {
       window.removeEventListener("focus", load)
     }
   }, [enabled])
-  return quota
+  return enabled ? quota : undefined
 }
+
+const NEW_TYPES = PROVIDER_TYPES.filter((t) => t !== "free")
 
 /** Creates a provider (no `profile`) or edits one, whose type then stays. */
 function ProviderForm({
-  types,
   profile,
   onCancel,
   onSaved,
 }: {
-  /** The types that can be created. */
-  types: ProviderType[]
   profile?: ProfileInfo
   onCancel?: () => void
   onSaved: (id: string) => void
 }) {
-  const [type, setType] = useState<ProviderType>(profile ? providerOf(profile) : types[0])
+  const [type, setType] = useState<ProviderType>(profile ? providerOf(profile) : NEW_TYPES[0])
   const [name, setName] = useState(profile?.label ?? "")
   const [url, setURL] = useState(profile?.baseURL ?? "")
   const [key, setKey] = useState("")
@@ -205,7 +242,6 @@ function ProviderForm({
   const [error, setError] = useState("")
   const provider = PROVIDERS[type]
   const custom = type === "custom"
-  const free = type === "free"
   const id = profile?.id
 
   useEffect(() => {
@@ -225,7 +261,7 @@ function ProviderForm({
   }, [id])
 
   const validURL = !custom || /^https?:\/\/[^/]/.test(url.trim())
-  const ready = savedKey !== null && validURL && (custom || free || key.trim() !== "" || !!profile)
+  const ready = savedKey !== null && validURL && (custom || key.trim() !== "" || !!profile)
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true)
@@ -248,7 +284,7 @@ function ProviderForm({
           kind: provider.kind,
           baseURL: custom ? url.trim() : (provider.baseURL ?? ""),
         },
-        free || key.trim() === savedKey ? null : key,
+        key.trim() === savedKey ? null : key,
       )
       onSaved(saved.id)
     })
@@ -274,7 +310,7 @@ function ProviderForm({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {types.map((t) => (
+              {NEW_TYPES.map((t) => (
                 <SelectItem key={t} value={t}>
                   {t === "custom" ? "Custom (OpenAI-compatible server)" : PROVIDERS[t].label}
                 </SelectItem>
@@ -283,13 +319,10 @@ function ProviderForm({
           </Select>
         )}
       </div>
-      {free && <p className="text-[13px] leading-snug text-muted-foreground">{FREE_NOTE}</p>}
-      {!free && (
-        <label className={field}>
-          <span>Name</span>
-          <Input value={name} placeholder={provider.label} spellCheck={false} onChange={(e) => setName(e.target.value)} />
-        </label>
-      )}
+      <label className={field}>
+        <span>Name</span>
+        <Input value={name} placeholder={provider.label} spellCheck={false} onChange={(e) => setName(e.target.value)} />
+      </label>
       {custom && (
         <label className={field}>
           <span>Server URL</span>
@@ -301,22 +334,20 @@ function ProviderForm({
           />
         </label>
       )}
-      {!free && (
-        <label className={cn(field, "items-start")}>
-          <span className="pt-1.5">API key</span>
-          <span className="flex flex-col gap-1.5">
-            <Input
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              value={key}
-              disabled={savedKey === null}
-              onChange={(e) => setKey(e.target.value)}
-            />
-            <span className="text-xs text-muted-foreground">{provider.keyHint}</span>
-          </span>
-        </label>
-      )}
+      <label className={cn(field, "items-start")}>
+        <span className="pt-1.5">API key</span>
+        <span className="flex flex-col gap-1.5">
+          <Input
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            value={key}
+            disabled={savedKey === null}
+            onChange={(e) => setKey(e.target.value)}
+          />
+          <span className="text-xs text-muted-foreground">{provider.keyHint}</span>
+        </span>
+      </label>
       {error && <div className="selectable text-[13px] whitespace-pre-wrap text-destructive">{error}</div>}
       <div className="flex items-center justify-end gap-2">
         {profile &&
@@ -333,7 +364,7 @@ function ProviderForm({
                 })
               }
             >
-              {free ? "Delete it?" : "Delete it and its API key?"}
+              Delete it and its API key?
             </Button>
           ) : (
             <Button type="button" variant="ghost" className="mr-auto" onClick={() => setConfirming(true)}>
@@ -345,11 +376,9 @@ function ProviderForm({
             Cancel
           </Button>
         )}
-        {!(free && profile) && (
-          <Button type="submit" disabled={!ready || busy}>
-            {busy && <Spinner />} {profile ? "Save" : "Add"}
-          </Button>
-        )}
+        <Button type="submit" disabled={!ready || busy}>
+          {busy && <Spinner />} {profile ? "Save" : "Add"}
+        </Button>
       </div>
     </form>
   )

@@ -63,7 +63,7 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             let handle = app.handle().clone();
-            let (settings, first_launch) = app::settings::load(&handle);
+            let (settings, introduce) = app::settings::load(&handle);
             for feature in features::all() {
                 feature.setup(&handle)?;
             }
@@ -74,17 +74,14 @@ pub fn run() {
             if !app::accessibility_trusted() {
                 app::request_accessibility();
             }
-            if first_launch && let Err(error) = app::settings::update(&handle, settings.clone()) {
-                log::warn!("could not save the first settings: {error}");
-            }
             let args: Vec<String> = std::env::args().collect();
             if !handle_cli(&handle, &args, false) {
                 // Off the main thread: the credential store may show an access prompt.
                 let handle = handle.clone();
                 std::thread::spawn(move || {
                     let choices = settings.features.llm_choices();
-                    if first_launch || choices.iter().any(|choice| app::llm::missing_claude_key(&handle, &settings, choice)) {
-                        // Ask for an API key; on the first launch, also to say what LangSweet Free does.
+                    if introduce || choices.iter().any(|choice| app::llm::missing_claude_key(&handle, &settings, choice)) {
+                        // Ask for an API key; or show LangSweet Free when it was just chosen.
                         app::windows::open_settings_at(&handle, Some("providers"));
                     }
                 });

@@ -53,8 +53,6 @@ export type ModelInfo = { id: string; name: string | null }
 export type Catalog = {
   languages: Language[]
   defaultSettings: Settings
-  /** Whether this build has LangSweet Free. */
-  freeAvailable: boolean
 }
 
 /** Mirrors `langsweet_core::llm::FreeQuota`. */

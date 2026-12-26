@@ -40,7 +40,7 @@ Intel Macs are not built by CI; build from source on one.
 
    The builds are not signed with an Apple Developer ID or a Windows code-signing certificate yet, so macOS and Windows warn before the first launch: see [Opening an unsigned build](#opening-an-unsigned-build).
 2. **Allow access** (macOS): when asked, enable LangSweet in System Settings → Privacy & Security → **Accessibility**, so it can read the text you select.
-3. **Add your provider**: Settings opens on **Providers** the first time. Pick the type (Claude, OpenAI, OpenRouter, or Custom for a server such as Ollama), paste its API key and click **Add**: "Connected" means it worked. For Custom, also pick a model for each feature under **Models**.
+3. **Pick a provider**: a new install translates right away with **LangSweet Free**, which needs no API key and has a daily limit; your text goes through LangSweet's server to Anthropic (Claude). To use your own account instead, click **Add provider** in Settings → **Providers**, pick the type (Claude, OpenAI, OpenRouter, or Custom for a server such as Ollama), paste its API key and click **Add**: "Connected" means it worked. Then select it in the list. For Custom, also pick a model for each feature under **Models**.
 4. **Translate**: select text in any app and press **⌥T** (macOS) or **Alt+T** (Windows, Linux).
 
 LangSweet lives in the menu bar (macOS) or the system tray (Windows, Linux); open Settings from its icon.
