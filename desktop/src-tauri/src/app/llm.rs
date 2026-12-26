@@ -109,7 +109,9 @@ impl TokenStore for FreeToken {
     }
 }
 
-pub fn free_provider(app: &AppHandle) -> FreeProvider {
+pub async fn free_provider(app: &AppHandle) -> FreeProvider {
+    // From here on the token is cached, so `FreeToken::get` does not wait.
+    key(app, Some(&Profile::free())).await;
     FreeProvider::new(app.state::<Http>().0.clone(), &free_url().unwrap_or_default(), Arc::new(FreeToken(app.clone())))
 }
 
@@ -142,30 +144,42 @@ pub fn config(profile: Option<&Profile>, model: &str) -> ProviderConfig {
     }
 }
 
-fn key(app: &AppHandle, profile: Option<&Profile>) -> String {
-    profile.map(|p| app.state::<Secrets>().get(&p.id)).unwrap_or_default()
+/// The key of `profile`, read on a thread that may wait for the user (see [`super::secrets`]).
+async fn key(app: &AppHandle, profile: Option<&Profile>) -> String {
+    let Some(id) = profile.map(|p| p.id.clone()) else { return String::new() };
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || app.state::<Secrets>().get(&id)).await.unwrap_or_default()
 }
 
 /// The provider a feature uses, with the key of its profile.
-pub fn provider(app: &AppHandle, settings: &Settings, choice: &LlmChoice) -> Arc<dyn ChatProvider> {
+pub async fn provider(app: &AppHandle, settings: &Settings, choice: &LlmChoice) -> Arc<dyn ChatProvider> {
     let profile = settings.profile_of(choice);
     if profile.is_some_and(Profile::is_free) {
-        return Arc::new(free_provider(app));
+        return Arc::new(free_provider(app).await);
     }
-    build_provider(&config(profile, &choice.model), &key(app, profile), app.state::<Http>().0.clone())
+    build_provider(&config(profile, &choice.model), &key(app, profile).await, app.state::<Http>().0.clone())
+}
+
+/// The name to show for [`provider`], known without its key.
+pub fn provider_name(app: &AppHandle, settings: &Settings, choice: &LlmChoice) -> String {
+    let profile = settings.profile_of(choice);
+    if profile.is_some_and(Profile::is_free) {
+        return FreeProvider::NAME.into();
+    }
+    build_provider(&config(profile, &choice.model), "", app.state::<Http>().0.clone()).display_name()
 }
 
 /// The models `profile` can use, from its provider's `/models` endpoint.
 pub async fn models(app: &AppHandle, profile: &Profile) -> Result<Vec<ModelInfo>, LlmError> {
     let client = app.state::<Http>().0.clone();
-    list_models(&config(Some(profile), ""), &key(app, Some(profile)), client).await
+    list_models(&config(Some(profile), ""), &key(app, Some(profile)).await, client).await
 }
 
 /// Whether `choice` has no profile, or a Claude profile without an API key (errors then point to Settings).
 pub fn missing_claude_key(app: &AppHandle, settings: &Settings, choice: &LlmChoice) -> bool {
     match settings.profile_of(choice) {
         None => true,
-        Some(profile) => profile.kind == ProviderKind::Claude && key(app, Some(profile)).is_empty(),
+        Some(profile) => profile.kind == ProviderKind::Claude && !app.state::<Secrets>().has(&profile.id),
     }
 }
 

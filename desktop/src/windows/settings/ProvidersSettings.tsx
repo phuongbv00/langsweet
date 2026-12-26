@@ -95,7 +95,7 @@ export function ProvidersSettings() {
 
 function ProviderRow({ profile, check, onEdit }: { profile: ProfileInfo; check?: Check; onEdit: () => void }) {
   const type = providerOf(profile)
-  const usage = useFreeUsage(type === "free")
+  const usage = useFreeUsage(type === "free" && profile.active)
   const service = type === "custom" ? profile.baseURL : PROVIDERS[type].label
   const status: ReactNode =
     check?.kind === "busy" ? (
@@ -118,38 +118,47 @@ function ProviderRow({ profile, check, onEdit }: { profile: ProfileInfo; check?:
 
   return (
     <div className="flex min-h-14 items-center gap-2 py-2">
-      <button
-        type="button"
-        role="radio"
-        aria-checked={profile.active}
-        aria-label={profile.label}
-        onClick={() => !profile.active && app.useProfile(profile.id).catch((e) => console.error(e))}
-        className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-      >
+      {/* The radio button lies under its content, so that the content can hold the info button. */}
+      <div className="relative flex min-w-0 flex-1 items-center gap-3 py-1.5">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={profile.active}
+          aria-label={profile.label}
+          onClick={() => !profile.active && app.useProfile(profile.id).catch((e) => console.error(e))}
+          className="absolute inset-0 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        />
         <span
           className={cn(
-            "flex size-4 shrink-0 items-center justify-center rounded-full border",
+            "pointer-events-none relative flex size-4 shrink-0 items-center justify-center rounded-full border",
             profile.active ? "border-primary bg-primary" : "border-input",
           )}
         >
           {profile.active && <span className="size-1.5 rounded-full bg-primary-foreground" />}
         </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate text-sm">{profile.label}</span>
+        <span className="pointer-events-none relative flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex items-center gap-1">
+            <span className="truncate text-sm">{profile.label}</span>
+            {type === "free" && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={`About ${profile.label}`}
+                    className="pointer-events-auto rounded-full p-0.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                  >
+                    <Info className="size-3.5" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="right">{FREE_NOTE}</TooltipContent>
+              </Tooltip>
+            )}
+          </span>
           {status && <span className="text-[13px] leading-snug break-words text-muted-foreground">{status}</span>}
         </span>
-      </button>
+      </div>
       {/* LangSweet Free is built in and has no settings. */}
-      {type === "free" ? (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label={`About ${profile.label}`}>
-              <Info />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" align="end">{FREE_NOTE}</TooltipContent>
-        </Tooltip>
-      ) : (
+      {type !== "free" && (
         <Button variant="ghost" size="icon-sm" aria-label={`Edit ${profile.label}`} title="Edit" onClick={onEdit}>
           <Pencil />
         </Button>
@@ -209,11 +218,15 @@ function cachedUsage(): Usage | undefined {
   }
 }
 
-/** Today's usage of LangSweet Free: the last known one, updated now and when the window comes to the front. */
-function useFreeUsage(enabled: boolean) {
+/**
+ * Today's usage of LangSweet Free: the last known one, updated now and when the window comes to
+ * the front. Not updated while another provider is in use (`update` false): nothing uses it up
+ * then, and asking reads its token from the keychain.
+ */
+function useFreeUsage(update: boolean) {
   const [usage, setUsage] = useState(cachedUsage)
   useEffect(() => {
-    if (!enabled) return
+    if (!update) return
     let live = true
     const load = () =>
       app.freeQuota().then(
@@ -232,7 +245,7 @@ function useFreeUsage(enabled: boolean) {
       live = false
       window.removeEventListener("focus", load)
     }
-  }, [enabled])
+  }, [update])
   return usage
 }
 

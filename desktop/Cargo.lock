@@ -2311,7 +2311,7 @@ dependencies = [
 
 [[package]]
 name = "langsweet"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "accessibility-sys",
  "arboard",
@@ -2329,6 +2329,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-foundation",
  "objc2-vision",
+ "security-framework",
  "serde",
  "serde_json",
  "tauri",

@@ -112,7 +112,7 @@ impl Feature for ScreenshotFeature {
 
 fn own_provider_name(app: &AppHandle) -> String {
     let settings = app.state::<SettingsState>().get();
-    app::llm::provider(app, &settings, &settings.features.screenshot.llm).display_name()
+    app::llm::provider_name(app, &settings, &settings.features.screenshot.llm)
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -432,7 +432,6 @@ pub fn start_translation(app: &AppHandle, target_override: Option<String>) {
         TranslationTarget::Auto { .. } => None,
     };
     let key = target_key(&target);
-    let provider = app::llm::provider(app, &settings, &settings.features.screenshot.llm);
 
     // Fill what needs no request; collect the rest, each distinct text once.
     let mut pending: Vec<String> = Vec::new();
@@ -452,7 +451,7 @@ pub fn start_translation(app: &AppHandle, target_override: Option<String>) {
     }
 
     view.status = if pending.is_empty() { Status::Done } else { Status::Loading };
-    view.provider_name = provider.display_name();
+    view.provider_name = app::llm::provider_name(app, &settings, &settings.features.screenshot.llm);
     view.source_label = source.as_ref().map(|l| l.display_name.clone()).unwrap_or_else(|| "Auto-detect".into());
     view.target_label = target_label(&target);
     view.target_override = target_override;
@@ -477,13 +476,12 @@ pub fn start_translation(app: &AppHandle, target_override: Option<String>) {
     // Several smaller requests in parallel: the wait is set by the longest answer.
     let texts: Vec<&str> = pending.iter().map(String::as_str).collect();
     let ranges = protocol::chunks(&texts, CHUNK_CHARS, MAX_CHUNKS);
-    let streams: Vec<_> = ranges
+    let jobs: Vec<_> = ranges
         .iter()
-        .enumerate()
-        .map(|(chunk, range)| {
+        .map(|range| {
             let mut job = TranslateJob::new(protocol::numbered(&texts[range.clone()]), target.clone(), source.clone());
             job.style = PromptStyle::Screenshot;
-            translate::translate(provider.clone(), job).map(move |event| (chunk, event))
+            job
         })
         .collect();
     drop(texts);
@@ -492,6 +490,12 @@ pub fn start_translation(app: &AppHandle, target_override: Option<String>) {
     app.state::<Jobs>().spawn(ID, async move {
         let app = task_app;
         let state = app.state::<ScreenshotState>();
+        let provider = app::llm::provider(&app, &settings, &settings.features.screenshot.llm).await;
+        let streams: Vec<_> = jobs
+            .into_iter()
+            .enumerate()
+            .map(|(chunk, job)| translate::translate(provider.clone(), job).map(move |event| (chunk, event)))
+            .collect();
         // Chunk answers → segment index (into `pending`) → text.
         let segments = |answers: &[String]| {
             answers

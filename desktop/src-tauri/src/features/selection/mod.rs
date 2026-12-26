@@ -236,12 +236,11 @@ pub fn start_translation(app: &AppHandle, target_override: Option<String>) {
 
     let settings = app.state::<SettingsState>().get();
     let target = effective_target(session.source.as_ref(), &settings, target_override.as_deref());
-    let provider = app::llm::provider(app, &settings, &settings.features.selection.llm);
     let base = TranslationView {
         session_id: session.id,
         status: Status::Loading,
         text: String::new(),
-        provider_name: provider.display_name(),
+        provider_name: app::llm::provider_name(app, &settings, &settings.features.selection.llm),
         source_label: session.source.as_ref().map(|l| l.display_name.clone()).unwrap_or_else(|| "Auto-detect".into()),
         target_label: target_label(&target),
         target_override,
@@ -256,6 +255,7 @@ pub fn start_translation(app: &AppHandle, target_override: Option<String>) {
         let app = task_app;
         let state = app.state::<SelectionState>();
         let mut view = base;
+        let provider = app::llm::provider(&app, &settings, &settings.features.selection.llm).await;
         let mut stream = translate::translate(provider, job);
         let mut last_flush = Instant::now() - Duration::from_secs(1);
         while let Some(event) = stream.next().await {
@@ -340,7 +340,7 @@ fn show_preview(app: &AppHandle) {
 1. Hoàn thiện trước ngày 23/12\n\
 2. Nếu dời triển khai sang năm sau thì revert"
                 .into(),
-            provider_name: app::llm::provider(app, &settings, &settings.features.selection.llm).display_name(),
+            provider_name: app::llm::provider_name(app, &settings, &settings.features.selection.llm),
             source_label: source.map(|l| l.display_name).unwrap_or_else(|| "Auto-detect".into()),
             target_label: target_label(&target),
             ..Default::default()

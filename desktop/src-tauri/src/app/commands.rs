@@ -110,7 +110,7 @@ pub struct ProfileInfo {
     has_key: bool,
 }
 
-#[tauri::command]
+#[tauri::command(async)] // off the main thread: uses the credential store
 pub fn app_profiles(state: State<SettingsState>, secrets: State<Secrets>) -> Vec<ProfileInfo> {
     let settings = state.get();
     settings
@@ -120,19 +120,25 @@ pub fn app_profiles(state: State<SettingsState>, secrets: State<Secrets>) -> Vec
             profile: profile.clone(),
             active: settings.active_profile().is_some_and(|p| p.id == profile.id),
             default_model: llm::config(Some(profile), "").model(),
-            has_key: !secrets.get(&profile.id).is_empty(),
+            has_key: secrets.has(&profile.id),
         })
         .collect()
 }
 
 /// Adds a profile (empty id) or edits one, with its API key; `key` = `None` leaves the key as it is.
-#[tauri::command]
+#[tauri::command(async)] // off the main thread: uses the credential store
 pub fn app_profile_save(app: AppHandle, profile: Profile, key: Option<String>) -> Result<Profile, String> {
+    let editing = !profile.id.is_empty();
     let mut settings = app.state::<SettingsState>().get();
     let profile = settings.save_profile(profile)?;
     // The key first: the windows reload the profiles once the settings are saved.
     if let Some(key) = key {
         app.state::<Secrets>().set(&profile.id, &key)?;
+    }
+    if editing {
+        // Replacing a key may have waited for the user: keep what changed meanwhile.
+        settings = app.state::<SettingsState>().get();
+        settings.save_profile(profile.clone())?;
     }
     save(&app, settings)?;
     Ok(profile)
@@ -149,7 +155,7 @@ pub fn app_profile_use(app: AppHandle, id: String) -> Result<(), String> {
 }
 
 /// Removes profile `id` and its API key. LangSweet Free is built in and stays.
-#[tauri::command]
+#[tauri::command(async)] // off the main thread: uses the credential store
 pub fn app_profile_remove(app: AppHandle, id: String) -> Result<(), String> {
     let state = app.state::<SettingsState>();
     known(&state, &id)?;
@@ -169,7 +175,7 @@ fn known(state: &SettingsState, id: &str) -> Result<(), String> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)] // off the main thread: uses the credential store
 pub fn app_profile_get_key(id: String, state: State<SettingsState>, secrets: State<Secrets>) -> Result<String, String> {
     known(&state, &id)?;
     Ok(secrets.get(&id))
@@ -186,7 +192,7 @@ pub async fn app_profile_models(app: AppHandle, id: String) -> Result<Vec<ModelI
 /// What is left of today's LangSweet Free quota; null before the first translation.
 #[tauri::command]
 pub async fn app_free_quota(app: AppHandle) -> Result<Option<FreeQuota>, String> {
-    llm::free_provider(&app).quota().await.map_err(|e| e.to_string())
+    llm::free_provider(&app).await.quota().await.map_err(|e| e.to_string())
 }
 
 /// Sends a tiny request with `choice` (a profile and a model, saved or not); returns the reply.
@@ -196,7 +202,7 @@ pub async fn app_test_connection(app: AppHandle, choice: LlmChoice) -> Result<St
     if settings.profile_of(&choice).is_none() {
         return Err("Pick a provider first.".into());
     }
-    let provider = llm::provider(&app, &settings, &choice);
+    let provider = llm::provider(&app, &settings, &choice).await;
     let reply = complete(provider.as_ref(), ChatRequest::single("Reply with exactly the word OK.", "ping"))
         .await
         .map_err(|e| e.to_string())?;
