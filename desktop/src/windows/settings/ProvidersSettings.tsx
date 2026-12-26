@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { featureLlms, type FeatureLlm } from "@/features/llm"
-import { app, type FreeQuota, type ProfileInfo } from "@/lib/ipc"
+import { app, type ProfileInfo } from "@/lib/ipc"
 import { cn } from "@/lib/utils"
 import { useSettings } from "./context"
 import { Row, Section } from "./layout"
@@ -95,7 +95,7 @@ export function ProvidersSettings() {
 
 function ProviderRow({ profile, check, onEdit }: { profile: ProfileInfo; check?: Check; onEdit: () => void }) {
   const type = providerOf(profile)
-  const quota = useFreeQuota(type === "free" && profile.active)
+  const usage = useFreeUsage(type === "free")
   const service = type === "custom" ? profile.baseURL : PROVIDERS[type].label
   const status: ReactNode =
     check?.kind === "busy" ? (
@@ -109,7 +109,7 @@ function ProviderRow({ profile, check, onEdit }: { profile: ProfileInfo; check?:
         <CircleX className="mt-0.5 size-3.5 shrink-0" /> {check.text}
       </span>
     ) : type === "free" ? (
-      <FreeUsage quota={quota} />
+      <FreeUsage usage={usage} />
     ) : !profile.hasKey && type !== "custom" ? (
       <span className="text-destructive">No API key yet</span>
     ) : (
@@ -158,9 +158,9 @@ function ProviderRow({ profile, check, onEdit }: { profile: ProfileInfo; check?:
   )
 }
 
-/** Today's quota as a bar; null = nothing used yet, undefined = unknown, so no bar. */
-function FreeUsage({ quota }: { quota?: FreeQuota | null }) {
-  const used = quota ? 1 - quota.remaining : 0
+/** Today's usage as a bar. The bar is always there; its figures come once they are known. */
+function FreeUsage({ usage }: { usage?: Usage }) {
+  const used = usage?.used ?? 0
   // Never "0%" once something is used, nor "100%" while something is left.
   const percent = used <= 0 ? 0 : used >= 1 ? 100 : Math.min(99, Math.max(1, Math.round(used * 100)))
   const full = percent === 100
@@ -168,45 +168,62 @@ function FreeUsage({ quota }: { quota?: FreeQuota | null }) {
     <span className="flex flex-col gap-1.5">
       <span className="flex justify-between gap-3">
         <span>Free with a daily limit</span>
-        {quota !== undefined && (
+        {usage && (
           <span className="flex gap-2 tabular-nums">
-            {quota && percent > 0 && <span>Resets at {resetTime(quota)}</span>}
+            {percent > 0 && <span>Resets at {timeOf(usage.resetsAt)}</span>}
             <span className={cn(full && "text-destructive")}>{percent}%</span>
           </span>
         )}
       </span>
-      {quota !== undefined && (
+      <span
+        role="progressbar"
+        aria-label="Daily limit used"
+        aria-valuenow={usage && percent}
+        className="h-1.5 overflow-hidden rounded-full bg-muted"
+      >
         <span
-          role="progressbar"
-          aria-label="Daily limit used"
-          aria-valuenow={percent}
-          className="h-1.5 overflow-hidden rounded-full bg-muted"
-        >
-          <span
-            className={cn("block h-full rounded-full transition-[width]", full ? "bg-destructive" : "bg-primary")}
-            style={{ width: `${percent}%` }}
-          />
-        </span>
-      )}
+          className={cn("block h-full rounded-full transition-[width]", full ? "bg-destructive" : "bg-primary")}
+          style={{ width: `${percent}%` }}
+        />
+      </span>
     </span>
   )
 }
 
-const resetTime = (quota: FreeQuota) =>
-  new Date(Date.now() + quota.resetsIn * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+const timeOf = (time: number) => new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
 
-/**
- * Today's quota, asked again when the window comes back to the front; null before the first
- * translation, undefined when unknown.
- */
-function useFreeQuota(enabled: boolean) {
-  const [quota, setQuota] = useState<FreeQuota | null>()
+/** `used` is 0–1; `resetsAt` is in ms, 0 when nothing is used yet. */
+type Usage = { used: number; resetsAt: number }
+
+const USAGE_KEY = "langsweet-free-usage"
+
+/** The last known usage, so the bar is right from the first frame; undefined when unknown. */
+function cachedUsage(): Usage | undefined {
+  try {
+    const usage: Usage | null = JSON.parse(localStorage.getItem(USAGE_KEY) ?? "null")
+    if (!usage) return undefined
+    // Full again since then.
+    return usage.resetsAt > Date.now() ? usage : { used: 0, resetsAt: 0 }
+  } catch {
+    return undefined
+  }
+}
+
+/** Today's usage of LangSweet Free: the last known one, updated now and when the window comes to the front. */
+function useFreeUsage(enabled: boolean) {
+  const [usage, setUsage] = useState(cachedUsage)
   useEffect(() => {
     if (!enabled) return
     let live = true
     const load = () =>
       app.freeQuota().then(
-        (q) => live && setQuota(q),
+        (quota) => {
+          const next = quota
+            ? { used: 1 - quota.remaining, resetsAt: Date.now() + quota.resetsIn * 1000 }
+            : { used: 0, resetsAt: 0 }
+          localStorage.setItem(USAGE_KEY, JSON.stringify(next))
+          if (live) setUsage(next)
+        },
         (e) => console.warn(e),
       )
     load()
@@ -216,7 +233,7 @@ function useFreeQuota(enabled: boolean) {
       window.removeEventListener("focus", load)
     }
   }, [enabled])
-  return enabled ? quota : undefined
+  return usage
 }
 
 const NEW_TYPES = PROVIDER_TYPES.filter((t) => t !== "free")
