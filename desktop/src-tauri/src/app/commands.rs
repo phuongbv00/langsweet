@@ -36,6 +36,8 @@ pub struct PlatformInfo {
     os: &'static str,
     version: String,
     accessibility_trusted: bool,
+    /// Linux: a Wayland session, where apps cannot register global shortcuts.
+    wayland: bool,
 }
 
 #[tauri::command]
@@ -44,6 +46,7 @@ pub fn app_platform(app: AppHandle) -> PlatformInfo {
         os: super::current_os(),
         version: app.package_info().version.to_string(),
         accessibility_trusted: super::accessibility_trusted(),
+        wayland: super::wayland(),
     }
 }
 

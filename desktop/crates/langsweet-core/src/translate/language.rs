@@ -28,6 +28,20 @@ impl Language {
         ALL.iter().find(|l| l.id == id).cloned()
     }
 
+    /// The offered language of a system locale such as "vi-VN", "zh-Hant-HK" or "pt_BR.UTF-8".
+    pub fn from_locale(locale: &str) -> Option<Language> {
+        let mut parts = locale.split(['-', '_', '.', '@']);
+        let language = parts.next()?.to_ascii_lowercase();
+        if language != "zh" {
+            return Self::with_id(&language);
+        }
+        // The script decides; without one, the region does.
+        let parts: Vec<_> = parts.map(str::to_ascii_lowercase).collect();
+        let has = |names: &[&str]| parts.iter().any(|part| names.contains(&part.as_str()));
+        let traditional = has(&["hant"]) || (!has(&["hans"]) && has(&["tw", "hk", "mo"]));
+        Self::with_id(if traditional { "zh-Hant" } else { "zh-Hans" })
+    }
+
     pub fn vietnamese() -> Language {
         ALL[0].clone()
     }
@@ -140,6 +154,20 @@ mod tests {
         assert_eq!(detect("The quick brown fox jumps over the lazy dog near the river bank.").unwrap().id, "en");
         assert_eq!(detect("Hôm nay trời đẹp quá, chúng ta đi dạo công viên nhé.").unwrap().id, "vi");
         assert_eq!(detect("今日はとても良い天気ですね。散歩に行きましょう。").unwrap().id, "ja");
+    }
+
+    #[test]
+    fn system_locales() {
+        let id = |locale: &str| Language::from_locale(locale).map(|l| l.id);
+        assert_eq!(id("vi-VN").as_deref(), Some("vi"));
+        assert_eq!(id("en").as_deref(), Some("en"));
+        assert_eq!(id("pt_BR.UTF-8").as_deref(), Some("pt"));
+        assert_eq!(id("zh-CN").as_deref(), Some("zh-Hans"));
+        assert_eq!(id("zh_TW.UTF-8").as_deref(), Some("zh-Hant"));
+        assert_eq!(id("zh-Hant-HK").as_deref(), Some("zh-Hant"));
+        assert_eq!(id("zh-Hans-HK").as_deref(), Some("zh-Hans"));
+        assert_eq!(id("nl-NL"), None);
+        assert_eq!(id("C"), None);
     }
 
     #[test]

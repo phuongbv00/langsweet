@@ -74,4 +74,9 @@ export const selectionSettings: SettingsSection = {
   title: "Selection",
   icon: TextSelect,
   Component: SelectionSettings,
+  intro: {
+    title: "Translate selected text",
+    description: "Select text in any app and press the shortcut. The translation opens next to the pointer.",
+    hotkey: (s) => s.features.selection.hotkey,
+  },
 }

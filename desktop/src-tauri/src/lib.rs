@@ -71,17 +71,22 @@ pub fn run() {
             app::tray::create(&handle)?;
             app::shortcuts::register_all(&handle);
 
-            if !app::accessibility_trusted() {
+            let args: Vec<String> = std::env::args().collect();
+            let handled = handle_cli(&handle, &args, false);
+            let welcome = introduce && !handled;
+            // The Welcome window explains the permission first and asks for it on a click.
+            if !welcome && !app::accessibility_trusted() {
                 app::request_accessibility();
             }
-            let args: Vec<String> = std::env::args().collect();
-            if !handle_cli(&handle, &args, false) {
+            if welcome {
+                app::windows::open_welcome(&handle);
+            } else if !handled {
                 // Off the main thread: the credential store may show an access prompt.
                 let handle = handle.clone();
                 std::thread::spawn(move || {
                     let choices = settings.features.llm_choices();
-                    if introduce || choices.iter().any(|choice| app::llm::missing_claude_key(&handle, &settings, choice)) {
-                        // Ask for an API key; or show LangSweet Free when it was just chosen.
+                    if choices.iter().any(|choice| app::llm::missing_claude_key(&handle, &settings, choice)) {
+                        // Ask for an API key.
                         app::windows::open_settings_at(&handle, Some("providers"));
                     }
                 });
@@ -94,19 +99,19 @@ pub fn run() {
             // Closing every window must not quit a tray app.
             RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
             #[cfg(target_os = "macos")]
-            RunEvent::Reopen { .. } => app::windows::open_settings(app),
+            RunEvent::Reopen { .. } => app::windows::reopen(app),
             _ => {
                 let _ = app;
             }
         });
 }
 
-/// Feature flags (`--translate`, `--preview-popup`, `--screenshot`…). A plain second launch opens Settings,
-/// since a tray app has no other window to bring forward.
+/// Feature flags (`--translate`, `--preview-popup`, `--screenshot`…). A plain second launch opens Settings
+/// (or Welcome, while it is open), since a tray app has no other window to bring forward.
 fn handle_cli(app: &AppHandle, args: &[String], from_second_instance: bool) -> bool {
     let handled = features::all().iter().any(|feature| feature.on_cli(app, args));
     if !handled && from_second_instance {
-        app::windows::open_settings(app);
+        app::windows::reopen(app);
     }
     handled
 }

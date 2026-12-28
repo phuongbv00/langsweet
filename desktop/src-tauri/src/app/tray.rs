@@ -12,6 +12,7 @@ use crate::features;
 
 const TRAY_ID: &str = "main";
 const SETTINGS_ID: &str = "app.settings";
+const WELCOME_ID: &str = "app.welcome";
 const QUIT_ID: &str = "app.quit";
 const UPDATE_ID: &str = "app.update";
 
@@ -62,6 +63,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         menu.append(&MenuItem::with_id(app, UPDATE_ID, text, enabled, None::<&str>)?)?;
     }
     menu.append(&MenuItem::with_id(app, SETTINGS_ID, "Settings…", true, Some("CmdOrCtrl+,"))?)?;
+    menu.append(&MenuItem::with_id(app, WELCOME_ID, "Getting Started…", true, None::<&str>)?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&MenuItem::with_id(app, QUIT_ID, "Quit LangSweet", true, Some("CmdOrCtrl+Q"))?)?;
     Ok(menu)
@@ -70,6 +72,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 fn on_menu(app: &AppHandle, id: &str) {
     match id {
         SETTINGS_ID => super::windows::open_settings(app),
+        WELCOME_ID => super::windows::open_welcome(app),
         UPDATE_ID => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move { updater::install(&app).await });

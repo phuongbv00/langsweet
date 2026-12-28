@@ -67,6 +67,8 @@ export type PlatformInfo = {
   os: "macos" | "windows" | "linux"
   version: string
   accessibilityTrusted: boolean
+  /** Linux: a Wayland session, where apps cannot register global shortcuts. */
+  wayland: boolean
 }
 
 export type ShortcutStatus = {

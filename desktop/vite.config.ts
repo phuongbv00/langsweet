@@ -21,6 +21,7 @@ export default defineConfig(() => ({
         popup: path.resolve(import.meta.dirname, "popup.html"),
         screenshot: path.resolve(import.meta.dirname, "screenshot.html"),
         settings: path.resolve(import.meta.dirname, "settings.html"),
+        welcome: path.resolve(import.meta.dirname, "welcome.html"),
       },
     },
   },

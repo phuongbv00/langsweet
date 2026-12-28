@@ -1,6 +1,6 @@
 [package]
 name = "langsweet"
-version = "0.1.10"
+version = "0.1.11"
 description = "Select text anywhere, press a shortcut, read the translation"
 authors = ["LangSweet"]
 license = "MIT"
@@ -27,6 +27,7 @@ tauri-plugin-store = "2"
 tauri-plugin-clipboard-manager = "2"
 langsweet-core = { version = "0.1.0", path = "../crates/langsweet-core" }
 futures-util = "0.3.34"
+sys-locale = "0.3"
 thiserror = "2.0.21"
 enigo = "0.6.1"
 log = "0.4.35"

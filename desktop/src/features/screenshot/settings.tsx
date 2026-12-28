@@ -103,4 +103,10 @@ export const screenshotSettings: SettingsSection = {
   title: "Screenshot",
   icon: ScanText,
   Component: ScreenshotSettings,
+  intro: {
+    title: "Translate a screenshot",
+    description: "For text you cannot select: drag over part of the screen and read the translation in place.",
+    hotkey: (s) => s.features.screenshot.hotkey,
+    os: ["macos"],
+  },
 }

@@ -39,7 +39,7 @@ Intel Macs are not built by CI; build from source on one.
      (on arm64, use the `arm64.deb` / `aarch64.rpm` file instead.)
 
    The builds are not signed with an Apple Developer ID or a Windows code-signing certificate yet, so macOS and Windows warn before the first launch: see [Opening an unsigned build](#opening-an-unsigned-build).
-2. **Allow access** (macOS): when asked, enable LangSweet in System Settings → Privacy & Security → **Accessibility**, so it can read the text you select.
+2. **Follow the Welcome window**, which opens the first time (later: tray icon → **Getting Started…**): it asks which language to translate into and lets you try a first translation. On macOS, click **Open System Settings** there and enable LangSweet in Privacy & Security → **Accessibility**, so it can read the text you select.
 3. **Pick a provider**: a new install translates right away with **LangSweet Free**, which needs no API key and has a daily limit; your text goes through LangSweet's server to Anthropic (Claude). To use your own account instead, click **Add provider** in Settings → **Providers**, pick the type (Claude, OpenAI, OpenRouter, or Custom for a server such as Ollama), paste its API key and click **Add**: "Connected" means it worked. Then select it in the list. For Custom, also pick a model for each feature under **Models**.
 4. **Translate**: select text in any app and press **⌥T** (macOS) or **Alt+T** (Windows, Linux).
 
@@ -111,7 +111,7 @@ desktop/
     features/               # one module per feature, each implementing the `Feature` trait
       selection/            # read the selection (per OS), popup window, commands
   src/
-    windows/                # one entry per window: popup/, settings/
+    windows/                # one entry per window: welcome/, popup/, settings/…
     features/               # per-feature UI; registry.ts adds each feature's Settings tab
     components/ui/          # shadcn/ui
 ```

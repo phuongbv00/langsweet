@@ -222,14 +222,17 @@ impl SettingsState {
     }
 }
 
-/// Loads the settings; the flag is true when LangSweet Free was just chosen for the user: on
-/// the first launch, or when no provider was set up yet.
+/// Loads the settings; the flag is true when the user is to be welcomed: on the first launch,
+/// or when no provider was set up yet (LangSweet Free was then just chosen for them).
 pub fn load<R: Runtime>(app: &AppHandle<R>) -> (Settings, bool) {
     let stored = app.store(STORE_FILE).ok().and_then(|store| store.get(STORE_KEY));
     let first_launch = stored.is_none();
     let read = stored.map(read);
     let unreadable = matches!(read, Some(None));
     let mut settings = read.flatten().unwrap_or_default();
+    if first_launch {
+        settings.general.primary_language = system_language().id;
+    }
     let introduce = (super::llm::free_url().is_some() && settings.with_free()) || first_launch;
     *app.state::<SettingsState>().0.write().unwrap() = settings.clone();
     // Not over a file that could not be read: it stays until the user changes something.
@@ -240,6 +243,18 @@ pub fn load<R: Runtime>(app: &AppHandle<R>) -> (Settings, bool) {
         log::warn!("could not save the first settings: {error}");
     }
     (settings, introduce)
+}
+
+/// The language to translate into, guessed from the system's.
+fn system_language() -> Language {
+    language_from(sys_locale::get_locales())
+}
+
+/// The first of the user's languages that LangSweet offers, English only when there is no
+/// other: many people run their system in English but read another language best.
+fn language_from(locales: impl Iterator<Item = String>) -> Language {
+    let english = Language::english();
+    locales.filter_map(|locale| Language::from_locale(&locale)).find(|l| *l != english).unwrap_or(english)
 }
 
 /// The settings in `value`; none when it cannot be read.
@@ -314,6 +329,16 @@ mod tests {
         // A new install has no profile yet: Settings asks for one.
         assert!(settings.profiles.is_empty());
         assert_eq!(settings.features.selection.llm, LlmChoice::default());
+    }
+
+    #[test]
+    fn the_first_language_comes_from_the_system() {
+        let id = |locales: &[&str]| language_from(locales.iter().map(|l| l.to_string())).id;
+        assert_eq!(id(&["vi-VN", "en-VN"]), "vi");
+        assert_eq!(id(&["en-VN", "vi-VN", "ja-VN"]), "vi");
+        assert_eq!(id(&["en-US"]), "en");
+        assert_eq!(id(&["nl-NL"]), "en");
+        assert_eq!(id(&[]), "en");
     }
 
     #[test]

@@ -1,11 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Popup, screenshot and Settings windows",
+  "description": "Popup, screenshot, Settings and Welcome windows",
   "windows": [
     "popup",
     "screenshot",
-    "settings"
+    "settings",
+    "welcome"
   ],
   "permissions": [
     "core:default",

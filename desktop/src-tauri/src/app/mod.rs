@@ -45,6 +45,11 @@ pub fn current_os() -> &'static str {
     }
 }
 
+/// Linux: whether this is a Wayland session.
+pub fn wayland() -> bool {
+    cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|display| !display.is_empty())
+}
+
 /// macOS: whether LangSweet may read other apps' UI (Accessibility); always true elsewhere.
 pub fn accessibility_trusted() -> bool {
     #[cfg(target_os = "macos")]

@@ -1,4 +1,4 @@
-//! Window helpers shared by features: the Settings window, and frameless floating
+//! Window helpers shared by features: the Welcome and Settings windows, and frameless floating
 //! "overlay" windows (the translation popup; later, live subtitles).
 
 use tauri::{
@@ -12,11 +12,27 @@ pub const SETTINGS_LABEL: &str = "settings";
 /// Keep in sync with `FRAME_INSET` in src/components/WindowFrame.tsx.
 pub const FRAME_INSET: f64 = 12.0;
 
-/// How long a new Settings window may stay hidden before it is shown anyway.
-const SETTINGS_SHOW_FALLBACK: std::time::Duration = std::time::Duration::from_millis(1500);
+pub const WELCOME_LABEL: &str = "welcome";
+
+/// How long a new window may stay hidden before it is shown anyway.
+const SHOW_FALLBACK: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// Tells an open Settings window which tab to show.
 pub const SETTINGS_TAB_EVENT: &str = "settings://tab";
+
+/// LangSweet was launched again: the Welcome window if it is still open, else Settings.
+pub fn reopen(app: &AppHandle) {
+    if !focus(app, WELCOME_LABEL) {
+        open_settings(app);
+    }
+}
+
+/// The first window of a new install: language, permission, a first translation.
+pub fn open_welcome(app: &AppHandle) {
+    if !focus(app, WELCOME_LABEL) {
+        open_page(app, WELCOME_LABEL, "Welcome to LangSweet", "welcome.html".into(), 540.0, 440.0);
+    }
+}
 
 pub fn open_settings(app: &AppHandle) {
     open_settings_at(app, None);
@@ -24,20 +40,31 @@ pub fn open_settings(app: &AppHandle) {
 
 /// Opens Settings on `tab` (an id of Settings.tsx, e.g. "providers"), or where it was.
 pub fn open_settings_at(app: &AppHandle, tab: Option<&str>) {
-    if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
+    if focus(app, SETTINGS_LABEL) {
         if let Some(tab) = tab {
-            let _ = window.emit(SETTINGS_TAB_EVENT, tab);
+            let _ = app.emit_to(SETTINGS_LABEL, SETTINGS_TAB_EVENT, tab);
         }
         return;
     }
-    // Frameless: the page draws its own title bar, so it looks the same on every OS.
     let page = tab.map_or_else(|| "settings.html".into(), |tab| format!("settings.html#{tab}"));
-    let result = WebviewWindowBuilder::new(app, SETTINGS_LABEL, WebviewUrl::App(page.into()))
-        .title("LangSweet Settings")
-        .inner_size(780.0 + 2.0 * FRAME_INSET, 560.0 + 2.0 * FRAME_INSET)
+    open_page(app, SETTINGS_LABEL, "LangSweet Settings", page, 780.0, 560.0);
+}
+
+/// Brings window `label` forward; false when it is not open.
+fn focus(app: &AppHandle, label: &str) -> bool {
+    let Some(window) = app.get_webview_window(label) else { return false };
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+    true
+}
+
+/// A normal window of the app; `width` × `height` is its visible panel.
+/// Frameless: the page draws its own title bar, so it looks the same on every OS.
+fn open_page(app: &AppHandle, label: &str, title: &str, page: String, width: f64, height: f64) {
+    let result = WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+        .title(title)
+        .inner_size(width + 2.0 * FRAME_INSET, height + 2.0 * FRAME_INSET)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -53,15 +80,15 @@ pub fn open_settings_at(app: &AppHandle, tab: Option<&str>) {
         Ok(window) => {
             // Fallback in case the page never shows itself (e.g. a script error).
             std::thread::spawn(move || {
-                std::thread::sleep(SETTINGS_SHOW_FALLBACK);
+                std::thread::sleep(SHOW_FALLBACK);
                 if !window.is_visible().unwrap_or(true) {
-                    log::warn!("Settings did not show itself; showing it now");
+                    log::warn!("{} did not show itself; showing it now", window.label());
                     let _ = window.show();
                     let _ = window.set_focus();
                 }
             });
         }
-        Err(error) => log::error!("could not open Settings: {error}"),
+        Err(error) => log::error!("could not open {label}: {error}"),
     }
 }
 
