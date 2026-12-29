@@ -11,7 +11,7 @@ import { HotkeyRecorder } from "../selection/HotkeyRecorder"
 const SHORTCUT_ID = "screenshot.translate"
 
 function ScreenshotSettings() {
-  const { settings, update } = useSettings()
+  const { settings, update, platform } = useSettings()
   const [status, setStatus] = useState<ShortcutStatus[]>([])
   const [support, setSupport] = useState<ScreenshotSupport | null>(null)
 
@@ -34,10 +34,10 @@ function ScreenshotSettings() {
         <Row
           label={
             <>
-              Translate a screenshot <Badge>macOS only</Badge>
+              Translate a screenshot <Badge>macOS and Linux only</Badge>
             </>
           }
-          description="Screenshot translation is only available on macOS for now."
+          description="Screenshot translation is only available on macOS and Linux for now."
         />
       </Section>
     )
@@ -50,7 +50,7 @@ function ScreenshotSettings() {
     <>
       <Section
         title="Shortcut"
-        footer="Text is read on this Mac. Only the text, not the picture, is sent to the model; repeated text is reused."
+        footer="Text is read on this computer. Only the text, not the picture, is sent to the model; repeated text is reused."
       >
         <Row
           label="Translate screenshot"
@@ -60,7 +60,11 @@ function ScreenshotSettings() {
                 This shortcut could not be registered — another app may be using it. Pick a different one.
               </span>
             ) : (
-              "Press the shortcut, then drag over the part of the screen to translate (Space picks a window, Esc cancels)."
+              platform.os === "linux" ? (
+                "Press the shortcut, drag over the part of the screen to translate, then press Enter (Esc cancels)."
+              ) : (
+                "Press the shortcut, then drag over the part of the screen to translate (Space picks a window, Esc cancels)."
+              )
             )
           }
         >
@@ -72,7 +76,7 @@ function ScreenshotSettings() {
         </Row>
       </Section>
 
-      {support && (
+      {support && platform.os === "macos" && (
         <Section title="Permission">
           <Row
             label="Screen Recording"
@@ -107,6 +111,6 @@ export const screenshotSettings: SettingsSection = {
     title: "Translate a screenshot",
     description: "For text you cannot select: drag over part of the screen and read the translation in place.",
     hotkey: (s) => s.features.screenshot.hotkey,
-    os: ["macos"],
+    os: ["macos", "linux"],
   },
 }

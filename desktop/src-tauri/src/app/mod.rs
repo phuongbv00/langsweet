@@ -2,6 +2,8 @@
 
 pub mod commands;
 pub mod jobs;
+#[cfg(target_os = "linux")]
+pub mod linux;
 pub mod llm;
 pub mod secrets;
 pub mod settings;
@@ -45,9 +47,23 @@ pub fn current_os() -> &'static str {
     }
 }
 
-/// Linux: whether this is a Wayland session.
+/// Linux: whether this is a Wayland session, where apps cannot grab keys.
+#[cfg(target_os = "linux")]
 pub fn wayland() -> bool {
-    cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|display| !display.is_empty())
+    std::env::var_os("WAYLAND_DISPLAY").is_some_and(|display| !display.is_empty())
+}
+
+/// Whether the user must bind LangSweet's commands to keys in the desktop's own settings:
+/// a Wayland session of a desktop other than GNOME (see `linux`).
+pub fn manual_shortcuts() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        wayland() && !linux::gnome_shortcuts()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
 }
 
 /// macOS: whether LangSweet may read other apps' UI (Accessibility); always true elsewhere.

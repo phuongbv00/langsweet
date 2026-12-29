@@ -41,9 +41,10 @@ impl Feature for ScreenshotFeature {
     fn setup(&self, app: &AppHandle) -> tauri::Result<()> {
         app.manage(ScreenshotState::default());
         if capture::supported() {
-            // Vision loads its models on first use (about a minute on the first run of a new
-            // build): do it now, in the background, rather than on the first screenshot.
-            std::thread::spawn(ocr::warm_up);
+            // The first run of a new build takes a minute on macOS, and Linux downloads the
+            // models once: do it now, in the background, rather than on the first screenshot.
+            let app = app.clone();
+            std::thread::spawn(move || ocr::warm_up(&app));
         }
         window::create(app)
     }
@@ -56,6 +57,7 @@ impl Feature for ScreenshotFeature {
             id: TRANSLATE_ID,
             label: "Translate screenshot",
             accelerator: settings.features.screenshot.hotkey.clone(),
+            cli_flag: "--screenshot",
             action: Arc::new(trigger),
         }]
     }
@@ -120,7 +122,7 @@ fn own_provider_name(app: &AppHandle) -> String {
 pub enum Status {
     #[default]
     Idle,
-    /// Waiting for the OCR models (first run of a new build).
+    /// Waiting for the OCR models (first run of a new build; on Linux, their download).
     Preparing,
     /// Running OCR.
     Recognizing,
@@ -292,12 +294,20 @@ fn open_capture(app: &AppHandle, png: Vec<u8>, cursor: Option<PhysicalPosition<i
     let task_app = app.clone();
     app.state::<Jobs>().spawn(ID, async move {
         let app = task_app;
+        let mut prepared = Ok(());
         if !ocr::ready() {
-            let _ = tauri::async_runtime::spawn_blocking(ocr::prepare).await;
+            let task_app = app.clone();
+            prepared = tauri::async_runtime::spawn_blocking(move || ocr::prepare(&task_app)).await.unwrap_or_else(|e| Err(e.to_string()));
         }
         let state = app.state::<ScreenshotState>();
         let mut view = state.view();
         if view.session_id != session_id {
+            return;
+        }
+        if let Err(error) = prepared {
+            view.status = Status::Error;
+            view.error = Some(format!("Could not read the text: {error}"));
+            state.publish(&app, view);
             return;
         }
         if view.status == Status::Preparing {

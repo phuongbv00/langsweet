@@ -110,7 +110,7 @@ function FeaturesStep() {
                 <h2 className="text-sm font-medium">{intro.title}</h2>
                 <p className="mt-0.5 text-[13px] leading-snug text-muted-foreground">{intro.description}</p>
               </div>
-              {!platform.wayland && <Key>{displayAccelerator(intro.hotkey(settings))}</Key>}
+              {!platform.manualShortcuts && <Key>{displayAccelerator(intro.hotkey(settings))}</Key>}
             </li>
           ),
         )}
@@ -219,9 +219,9 @@ function TryStep() {
       <Heading title={translated ? "That's all there is to it" : "Try it"}>
         {translated ? (
           "Select text in any other app and press the same shortcut."
-        ) : platform.wayland ? (
+        ) : platform.manualShortcuts ? (
           <>
-            Wayland does not let apps register shortcuts. In your desktop's keyboard settings, bind a key to{" "}
+            Your desktop does not let apps register shortcuts. In its keyboard settings, bind a key to{" "}
             <code className="selectable rounded bg-muted px-1 py-0.5 text-foreground">langsweet --translate</code>, then
             press it with the text below selected.
           </>
@@ -242,7 +242,7 @@ function TryStep() {
         onClick={selectSample}
         className="w-full shrink-0 resize-none rounded-lg border bg-transparent px-3 py-2.5 text-sm outline-none focus-visible:border-ring"
       />
-      {!platform.wayland && (
+      {!platform.manualShortcuts && (
         <div className="mt-4 flex items-center justify-between gap-6">
           <p className={cn("text-[13px] leading-snug", failed ? "text-destructive" : "text-muted-foreground")}>
             {failed

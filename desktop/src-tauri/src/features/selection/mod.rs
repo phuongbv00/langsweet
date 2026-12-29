@@ -43,6 +43,7 @@ impl Feature for SelectionFeature {
             id: TRANSLATE_ID,
             label: "Translate selection",
             accelerator: settings.features.selection.hotkey.clone(),
+            cli_flag: "--translate",
             action: std::sync::Arc::new(trigger),
         }]
     }

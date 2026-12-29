@@ -1,45 +1,55 @@
 //! On-device text recognition: lines of text with their boxes, nothing leaves the machine.
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 
-use std::sync::Once;
-
 use langsweet_core::screenshot::OcrLine;
+use tauri::AppHandle;
 
-/// Vision has several models and prepares each one when a picture first needs it: about 15 s
-/// apiece, again for each new build of the app (every update), then cached on disk. This
-/// picture of Latin and CJK labels needs all four that ordinary screenshots use. Do not swap it
-/// for a simpler one without checking on a build that never ran (the ignored test in
-/// `macos.rs`): one line of text needs only three, a picture without text fewer still.
-const COMMON: (&[u8], u32, u32) = (include_bytes!("warm-up.png"), 1512, 472);
-/// Arabic has a model of its own.
-const ARABIC: (&[u8], u32, u32) = (include_bytes!("warm-up-arabic.png"), 640, 64);
-
-static PREPARED: Once = Once::new();
-
-/// Prepares every model, the common ones first. Meant for a background thread at launch.
-pub fn warm_up() {
-    prepare();
-    run_on(ARABIC);
+/// Gets everything ready, for ordinary screenshots first. Meant for a background thread at launch.
+pub fn warm_up(app: &AppHandle) {
+    if let Err(error) = prepare(app) {
+        log::warn!("text recognition: {error}");
+    }
+    #[cfg(target_os = "macos")]
+    macos::prepare_arabic();
 }
 
-/// Prepares the models ordinary screenshots need. Returns at once when that is done, and waits
-/// for the run in progress if there is one.
-pub fn prepare() {
-    PREPARED.call_once(|| run_on(COMMON));
+/// Gets ready what ordinary screenshots need: Vision's models on macOS, a download on Linux.
+/// Returns at once when that is done, and waits for the run in progress if there is one.
+pub fn prepare(app: &AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        macos::prepare();
+        Ok(())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::prepare(app)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = app;
+        Ok(())
+    }
 }
 
 /// Whether [`prepare`] has finished.
 pub fn ready() -> bool {
-    PREPARED.is_completed()
-}
-
-fn run_on((png, width, height): (&[u8], u32, u32)) {
-    let start = std::time::Instant::now();
-    match recognize(png, width, height) {
-        Ok(_) => log::info!("text recognition warm-up took {:?}", start.elapsed()),
-        Err(error) => log::warn!("text recognition warm-up: {error}"),
+    #[cfg(target_os = "macos")]
+    {
+        macos::ready()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::ready()
+    }
+    #[cfg(target_os = "windows")]
+    {
+        true
     }
 }
 
@@ -49,7 +59,12 @@ pub fn recognize(png: &[u8], width: u32, height: u32) -> Result<Vec<OcrLine>, St
     {
         macos::recognize(png, width, height)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        let _ = (width, height);
+        linux::recognize(png)
+    }
+    #[cfg(target_os = "windows")]
     {
         let _ = (png, width, height);
         Err("Text recognition is not supported on this system yet.".into())

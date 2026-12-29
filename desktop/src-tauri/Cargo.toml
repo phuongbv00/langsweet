@@ -1,6 +1,6 @@
 [package]
 name = "langsweet"
-version = "0.1.11"
+version = "0.1.12"
 description = "Select text anywhere, press a shortcut, read the translation"
 authors = ["LangSweet"]
 license = "MIT"
@@ -55,6 +55,13 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSRange"] }
 objc2-vision = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "VNRequest", "VNRecognizeTextRequest", "VNRequestHandler", "VNObservation", "VNTypes"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Not its "tokio" feature: that switches zbus to tokio for everyone, and the keyring's blocking
+# calls then panic on our runtime's threads.
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "screenshot"] }
+langsweet-ocr = { version = "0.1.0", path = "../crates/langsweet-ocr" }
+sha2 = "0.11"
 
 [target."cfg(windows)".dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }

@@ -31,12 +31,16 @@ Intel Macs are not built by CI; build from source on one.
 1. **Install it**
    - **macOS**: open the `.dmg` and drag LangSweet to Applications, then open it from there.
    - **Windows**: run the `-setup.exe` (or the `.msi`) and follow the steps.
-   - **Linux**: either make the AppImage executable and run it (`chmod +x LangSweet_0.1.3_*.AppImage`), or install the package:
+   - **Linux**: one command downloads the latest package for your computer, installs it with everything it needs and opens it:
+     ```bash
+     curl -fsSL https://raw.githubusercontent.com/phuongbv00/langsweet/main/scripts/install-linux.sh | bash
+     ```
+     Or install the file you downloaded:
      ```bash
      sudo apt install ./LangSweet_0.1.3_amd64.deb      # Debian, Ubuntu
      sudo dnf install ./LangSweet-0.1.3-1.x86_64.rpm   # Fedora, RHEL
      ```
-     (on arm64, use the `arm64.deb` / `aarch64.rpm` file instead.)
+     (on arm64, use the `arm64.deb` / `aarch64.rpm` file instead.) The AppImage needs no installation (`chmod +x LangSweet_0.1.3_*.AppImage`, then run it).
 
    The builds are not signed with an Apple Developer ID or a Windows code-signing certificate yet, so macOS and Windows warn before the first launch: see [Opening an unsigned build](#opening-an-unsigned-build).
 2. **Follow the Welcome window**, which opens the first time (later: tray icon → **Getting Started…**): it asks which language to translate into and lets you try a first translation. On macOS, click **Open System Settings** there and enable LangSweet in Privacy & Security → **Accessibility**, so it can read the text you select.
@@ -70,15 +74,18 @@ LangSweet checks for a new version on its own (Settings → General → Updates,
 **Linux**: no prompts. Make the AppImage executable first: `chmod +x LangSweet_*.AppImage`.
 
 ### Linux
-LangSweet reads the PRIMARY selection, so there is no need to copy first. The `.deb` depends on `libxdo3`.
-- **X11**: the global shortcut works as on other systems.
-- **Wayland**: apps cannot register global shortcuts. Bind a key to `langsweet --translate` in your desktop's keyboard settings instead (GNOME: Settings → Keyboard → Custom Shortcuts; KDE: System Settings → Shortcuts).
+LangSweet reads the PRIMARY selection, so there is no need to copy first, and Linux has no permission to grant.
+- **Ubuntu and other GNOME desktops**: the shortcuts work right away. On Wayland, where apps cannot grab keys, LangSweet adds them to GNOME's own list (Settings → Keyboard → Custom Shortcuts, named "LangSweet: …") and keeps them in step with LangSweet's Settings. They stay in that list when you uninstall LangSweet: remove them there.
+- **X11**: the shortcuts work as on other systems.
+- **Other Wayland desktops**: bind keys to `langsweet --translate` and `langsweet --screenshot` in the desktop's keyboard settings (KDE: System Settings → Shortcuts).
+- **Screenshots** (**Alt+S**): the desktop's own screenshot dialog opens; drag over the text and press Enter. The text is read on your computer, by [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)'s models, which LangSweet downloads once from Hugging Face at its first launch (about 60 MB). They read Chinese, Japanese, Korean, English and other Latin-script languages, Russian and Thai; Vietnamese is read without many of its accents.
 
 ## Usage
 
 | Action | How |
 |---|---|
 | Translate the selection | Select text → **⌥T** / **Alt+T** (change in Settings → Selection) |
+| Translate part of the screen (macOS, Linux) | **⌥S** / **Alt+S**, then drag over it (change in Settings → Screenshot) |
 | Copy the translation | ⌘C / Ctrl+C in the popup or the Copy button |
 | Replace the selection with the translation | ⌘↩ / Ctrl+Enter in the popup or the Replace button |
 | Change the target language for this translation | The "Source → Target" menu at the top of the popup |
@@ -106,6 +113,7 @@ On macOS, `scripts/install.sh` builds, installs to /Applications and launches; `
 desktop/
   crates/langsweet-core/   # no Tauri: chat providers (Claude, OpenAI-compatible), SSE, prompts,
                             # language detection, translate() with wrong-language retry (unit tested)
+  crates/langsweet-ocr/    # text recognition for Linux: PaddleOCR's models, run with rten
   src-tauri/src/
     app/                    # shell: settings, credential store, tray, windows, global shortcuts, jobs
     features/               # one module per feature, each implementing the `Feature` trait

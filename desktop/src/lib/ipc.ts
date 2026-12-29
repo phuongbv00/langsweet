@@ -67,8 +67,8 @@ export type PlatformInfo = {
   os: "macos" | "windows" | "linux"
   version: string
   accessibilityTrusted: boolean
-  /** Linux: a Wayland session, where apps cannot register global shortcuts. */
-  wayland: boolean
+  /** Linux: LangSweet cannot set up its shortcuts here; the user binds its commands to keys. */
+  manualShortcuts: boolean
 }
 
 export type ShortcutStatus = {

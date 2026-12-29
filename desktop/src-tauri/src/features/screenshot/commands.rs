@@ -44,7 +44,10 @@ pub struct ScreenshotSupport {
 
 #[tauri::command]
 pub fn screenshot_support() -> ScreenshotSupport {
-    ScreenshotSupport { supported: super::capture::supported(), permission_granted: super::capture::permission_granted() }
+    ScreenshotSupport {
+        supported: super::capture::supported(),
+        permission_granted: super::capture::permission_granted(),
+    }
 }
 
 /// macOS: System Settings → Privacy & Security → Screen Recording.

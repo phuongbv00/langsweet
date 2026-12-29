@@ -2,7 +2,7 @@ import { TextSelect } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { shortcuts, type ShortcutStatus } from "@/lib/ipc"
-import { Badge, Row, Section } from "@/windows/settings/layout"
+import { Row, Section } from "@/windows/settings/layout"
 import { useSettings } from "@/windows/settings/context"
 import type { SettingsSection } from "../registry"
 import { HotkeyRecorder } from "./HotkeyRecorder"
@@ -47,19 +47,16 @@ function SelectionSettings() {
         </Row>
       </Section>
 
-      {platform.os === "linux" && (
+      {platform.manualShortcuts && (
         <Section title="Linux">
           <Row
-            label={
-              <>
-                Wayland <Badge>Linux</Badge>
-              </>
-            }
+            label="Set the shortcut in your desktop"
             description={
               <>
-                Apps cannot register global shortcuts on Wayland. Bind a key to{" "}
+                This desktop does not let apps register shortcuts on Wayland. Bind a key to{" "}
                 <code className="selectable rounded bg-muted px-1 py-0.5 text-foreground">langsweet --translate</code> in
-                your desktop's keyboard settings. The PRIMARY selection is read, so there is no need to copy first.
+                its keyboard settings, and another to{" "}
+                <code className="selectable rounded bg-muted px-1 py-0.5 text-foreground">langsweet --screenshot</code>.
               </>
             }
           />

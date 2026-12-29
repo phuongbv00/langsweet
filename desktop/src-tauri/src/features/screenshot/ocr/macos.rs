@@ -1,6 +1,8 @@
 //! macOS: Apple's Vision framework (`VNRecognizeTextRequest`), accurate mode with automatic
 //! language detection (macOS 13+). Latin scripts, CJK, Cyrillic, Thai… all on-device.
 
+use std::sync::Once;
+
 use objc2::AllocAnyThread;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2_foundation::{NSArray, NSData, NSDictionary, NSRange};
@@ -8,6 +10,37 @@ use objc2_vision::{
     VNImageRequestHandler, VNRecognizeTextRequest, VNRequest, VNRequestTextRecognitionLevel,
 };
 use langsweet_core::screenshot::{OcrLine, Rect};
+
+/// Vision has several models and prepares each one when a picture first needs it: about 15 s
+/// apiece, again for each new build of the app (every update), then cached on disk. This
+/// picture of Latin and CJK labels needs all four that ordinary screenshots use. Do not swap it
+/// for a simpler one without checking on a build that never ran (the ignored test below): one
+/// line of text needs only three, a picture without text fewer still.
+const COMMON: (&[u8], u32, u32) = (include_bytes!("warm-up.png"), 1512, 472);
+/// Arabic has a model of its own.
+const ARABIC: (&[u8], u32, u32) = (include_bytes!("warm-up-arabic.png"), 640, 64);
+
+static PREPARED: Once = Once::new();
+
+pub fn prepare() {
+    PREPARED.call_once(|| run_on(COMMON));
+}
+
+pub fn prepare_arabic() {
+    run_on(ARABIC);
+}
+
+pub fn ready() -> bool {
+    PREPARED.is_completed()
+}
+
+fn run_on((png, width, height): (&[u8], u32, u32)) {
+    let start = std::time::Instant::now();
+    match recognize(png, width, height) {
+        Ok(_) => log::info!("text recognition warm-up took {:?}", start.elapsed()),
+        Err(error) => log::warn!("text recognition warm-up: {error}"),
+    }
+}
 
 pub fn recognize(png: &[u8], width: u32, height: u32) -> Result<Vec<OcrLine>, String> {
     autoreleasepool(|_| {
@@ -72,7 +105,7 @@ mod tests {
         let png = std::fs::read(path).unwrap();
         let image = image::load_from_memory(&png).unwrap();
         let start = std::time::Instant::now();
-        crate::features::screenshot::ocr::prepare();
+        super::prepare();
         println!("warm-up in {:?}", start.elapsed());
         let start = std::time::Instant::now();
         let lines = super::recognize(&png, image.width(), image.height()).unwrap();

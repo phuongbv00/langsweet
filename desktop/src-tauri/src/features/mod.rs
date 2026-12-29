@@ -25,6 +25,10 @@ pub struct ShortcutSpec {
     /// Shown in Settings / the tray.
     pub label: &'static str,
     pub accelerator: String,
+    /// The flag that does the same from the command line ("--translate"), for desktops that
+    /// run a command on a key press.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub cli_flag: &'static str,
     pub action: Action,
 }
 

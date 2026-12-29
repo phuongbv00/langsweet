@@ -1,0 +1,10 @@
+[package]
+name = "langsweet-ocr"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+langsweet-core = { version = "0.1.0", path = "../langsweet-core" }
+rten = { version = "0.28", default-features = false, features = ["onnx_format"] }
+rten-tensor = "0.28"

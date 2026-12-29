@@ -22,3 +22,6 @@ opt-level = 3
 
 [profile.dev.package.langsweet-core]
 opt-level = 3
+
+[profile.dev.package.langsweet-ocr]
+opt-level = 3
