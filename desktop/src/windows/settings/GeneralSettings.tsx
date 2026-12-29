@@ -1,17 +1,15 @@
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart"
-import { CircleCheck } from "lucide-react"
 import { useEffect, useState } from "react"
 
-import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import { app, type ThemePreference } from "@/lib/ipc"
+import { type ThemePreference } from "@/lib/ipc"
 import { useSettings } from "./context"
-import { Badge, Row, Section } from "./layout"
+import { Row, Section } from "./layout"
 import { UpdatesSection } from "./UpdatesSection"
 
 export function GeneralSettings() {
-  const { settings, catalog, platform, update } = useSettings()
+  const { settings, catalog, update } = useSettings()
   const [launchAtLogin, setLaunchAtLogin] = useState<boolean | null>(null)
 
   useEffect(() => {
@@ -83,30 +81,6 @@ export function GeneralSettings() {
             onCheckedChange={toggleLaunchAtLogin}
           />
         </Row>
-        {platform.os === "macos" && (
-          <Row
-            label={
-              <>
-                Accessibility access <Badge>macOS</Badge>
-              </>
-            }
-            description={
-              platform.accessibilityTrusted
-                ? "Lets LangSweet read the text you select in other apps."
-                : "Needed to read the text you select in other apps. Enable LangSweet in Privacy & Security → Accessibility."
-            }
-          >
-            {platform.accessibilityTrusted ? (
-              <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                <CircleCheck className="size-4 text-green-600" /> Granted
-              </span>
-            ) : (
-              <Button variant="secondary" onClick={() => app.openAccessibilitySettings()}>
-                Open System Settings
-              </Button>
-            )}
-          </Row>
-        )}
       </Section>
 
       <UpdatesSection />

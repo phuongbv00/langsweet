@@ -1,7 +1,8 @@
-import { TextSelect } from "lucide-react"
+import { CircleCheck, TextSelect } from "lucide-react"
 import { useEffect, useState } from "react"
 
-import { shortcuts, type ShortcutStatus } from "@/lib/ipc"
+import { Button } from "@/components/ui/button"
+import { app, shortcuts, type ShortcutStatus } from "@/lib/ipc"
 import { Row, Section } from "@/windows/settings/layout"
 import { useSettings } from "@/windows/settings/context"
 import type { SettingsSection } from "../registry"
@@ -46,6 +47,29 @@ function SelectionSettings() {
           />
         </Row>
       </Section>
+
+      {platform.os === "macos" && (
+        <Section title="Permission">
+          <Row
+            label="Accessibility"
+            description={
+              platform.accessibilityTrusted
+                ? "Lets LangSweet read the text you select in other apps."
+                : "Needed to read the text you select in other apps. Enable LangSweet in Privacy & Security → Accessibility."
+            }
+          >
+            {platform.accessibilityTrusted ? (
+              <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                <CircleCheck className="size-4 text-green-600" /> Granted
+              </span>
+            ) : (
+              <Button variant="secondary" onClick={() => app.openAccessibilitySettings()}>
+                Open System Settings
+              </Button>
+            )}
+          </Row>
+        </Section>
+      )}
 
       {platform.manualShortcuts && (
         <Section title="Linux">

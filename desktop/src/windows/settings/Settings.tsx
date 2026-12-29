@@ -1,16 +1,17 @@
 import { getCurrentWindow } from "@tauri-apps/api/window"
-import { openUrl } from "@tauri-apps/plugin-opener"
-import { ArrowUpRight, KeyRound, Settings2, X } from "lucide-react"
+import { Download, KeyRound, Settings2, X } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { WindowFrame } from "@/components/WindowFrame"
 import { featureSettingsSections, type SettingsSection } from "@/features/registry"
 import { cn } from "@/lib/utils"
-import { app } from "@/lib/ipc"
+import { app, updater } from "@/lib/ipc"
 import { useSettings } from "./context"
 import { GeneralSettings } from "./GeneralSettings"
 import { ProvidersSettings } from "./ProvidersSettings"
+import { useUpdateView } from "./UpdatesSection"
 
 const groups: SettingsSection[][] = [
   [
@@ -23,7 +24,7 @@ const groups: SettingsSection[][] = [
 const tabId = (id: string) => groups.flat().find((s) => s.id === id)?.id
 
 export function Settings() {
-  const { platform, settings } = useSettings()
+  const { settings } = useSettings()
   // The tab the window was opened on (#id); with no provider yet, the one where it is added.
   const [active, setActive] = useState(
     () => tabId(window.location.hash.slice(1)) ?? (settings.profiles.length === 0 ? "providers" : groups[0][0].id),
@@ -77,16 +78,7 @@ export function Settings() {
             </div>
           ))}
           <div className="flex-1" />
-          <button
-            onClick={() => openUrl("https://github.com/phuongbv00/langsweet")}
-            title="Open the GitHub repository"
-            className="flex h-9 items-center justify-between rounded-lg px-3 text-sm text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-          >
-            <span>
-              LangSweet <span className="tabular-nums">v{platform.version}</span>
-            </span>
-            <ArrowUpRight className="size-4" />
-          </button>
+          <VersionLabel onShowError={() => setActive("general")} />
         </nav>
 
         <main key={active} className="min-h-0 flex-1 overflow-y-auto px-7 py-5">
@@ -96,5 +88,40 @@ export function Settings() {
         </main>
       </div>
     </WindowFrame>
+  )
+}
+
+/** The product name and version, with a button to install a new version once one is found. */
+function VersionLabel({ onShowError }: { onShowError: () => void }) {
+  const { platform } = useSettings()
+  const view = useUpdateView()
+  const busy = view?.status === "downloading" || view?.status === "checking"
+  // After a failed install, General → Updates has the reason and the button to try again.
+  const failed = view?.status === "error"
+  const label =
+    view?.status === "downloading"
+      ? `Downloading LangSweet ${view.version}…`
+      : failed
+        ? "The update failed. Show details"
+        : `Update to LangSweet ${view?.version} and restart`
+
+  return (
+    <div className="flex h-9 items-center justify-between pr-1 pl-3 text-sm text-muted-foreground">
+      <span>
+        LangSweet <span className="tabular-nums">v{platform.version}</span>
+      </span>
+      {view?.version && (
+        <Button
+          size="icon-sm"
+          className="rounded-full"
+          title={label}
+          aria-label={label}
+          disabled={busy}
+          onClick={() => (failed ? onShowError() : updater.install())}
+        >
+          {busy ? <Spinner /> : <Download />}
+        </Button>
+      )}
+    </div>
   )
 }

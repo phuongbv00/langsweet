@@ -8,9 +8,8 @@ import { updater, type UpdateView } from "@/lib/ipc"
 import { useSettings } from "./context"
 import { Row, Section } from "./layout"
 
-/** General → Updates: the current version, a new one if found, and the automatic check. */
-export function UpdatesSection() {
-  const { settings, platform, update } = useSettings()
+/** The updater's state, kept current; null until it is loaded. */
+export function useUpdateView() {
   const [view, setView] = useState<UpdateView | null>(null)
 
   useEffect(() => {
@@ -18,6 +17,14 @@ export function UpdatesSection() {
     const unlisten = updater.onChanged(setView)
     return () => void unlisten.then((f) => f())
   }, [])
+
+  return view
+}
+
+/** General → Updates: the current version, a new one if found, and the automatic check. */
+export function UpdatesSection() {
+  const { settings, platform, update } = useSettings()
+  const view = useUpdateView()
 
   if (!view) return null
   const current = platform.version
