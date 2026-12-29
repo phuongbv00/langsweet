@@ -16,15 +16,15 @@ Built with [Tauri 2](https://tauri.app), Rust, React and [shadcn/ui](https://ui.
 
 ## Install
 
-The current version is **0.1.3** ([release notes and all files](https://github.com/phuongbv00/langsweet/releases/tag/v0.1.3)). Download the file for your computer, or [build from source](#build-from-source):
+The current version is **0.1.13** ([release notes and all files](https://github.com/phuongbv00/langsweet/releases/tag/v0.1.13)). Download the file for your computer, or [build from source](#build-from-source):
 
 | OS | Computer | Download |
 |---|---|---|
-| macOS 13+ | Apple Silicon (M1 and later) | [LangSweet_0.1.3_aarch64.dmg](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet_0.1.3_aarch64.dmg) |
-| Windows 10/11 | x64 (most PCs) | [LangSweet_0.1.3_x64-setup.exe](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet_0.1.3_x64-setup.exe) or [LangSweet_0.1.3_x64_en-US.msi](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet_0.1.3_x64_en-US.msi) |
-| Windows 10/11 | ARM64 | [LangSweet_0.1.3_arm64-setup.exe](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet_0.1.3_arm64-setup.exe) |
-| Linux | x64 | [AppImage](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet_0.1.3_amd64.AppImage) · [.deb](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet_0.1.3_amd64.deb) · [.rpm](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet-0.1.3-1.x86_64.rpm) |
-| Linux | arm64 | [AppImage](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet_0.1.3_aarch64.AppImage) · [.deb](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet_0.1.3_arm64.deb) · [.rpm](https://github.com/phuongbv00/langsweet/releases/download/v0.1.3/LangSweet-0.1.3-1.aarch64.rpm) |
+| macOS 13+ | Apple Silicon (M1 and later) | [LangSweet_0.1.13_aarch64.dmg](https://github.com/phuongbv00/langsweet/releases/download/v0.1.13/LangSweet_0.1.13_aarch64.dmg) |
+| Windows 10/11 | x64 (most PCs) | [LangSweet_0.1.13_x64-setup.exe](https://github.com/phuongbv00/langsweet/releases/download/v0.1.13/LangSweet_0.1.13_x64-setup.exe) or [LangSweet_0.1.13_x64_en-US.msi](https://github.com/phuongbv00/langsweet/releases/download/v0.1.13/LangSweet_0.1.13_x64_en-US.msi) |
+| Windows 10/11 | ARM64 | [LangSweet_0.1.13_arm64-setup.exe](https://github.com/phuongbv00/langsweet/releases/download/v0.1.13/LangSweet_0.1.13_arm64-setup.exe) |
+| Linux | x64 | [AppImage](https://github.com/phuongbv00/langsweet/releases/download/v0.1.13/LangSweet_0.1.13_amd64.AppImage) · [.deb](https://github.com/phuongbv00/langsweet/releases/download/v0.1.13/LangSweet_0.1.13_amd64.deb) · [.rpm](https://github.com/phuongbv00/langsweet/releases/download/v0.1.13/LangSweet-0.1.13-1.x86_64.rpm) |
+| Linux | arm64 | [AppImage](https://github.com/phuongbv00/langsweet/releases/download/v0.1.13/LangSweet_0.1.13_aarch64.AppImage) · [.deb](https://github.com/phuongbv00/langsweet/releases/download/v0.1.13/LangSweet_0.1.13_arm64.deb) · [.rpm](https://github.com/phuongbv00/langsweet/releases/download/v0.1.13/LangSweet-0.1.13-1.aarch64.rpm) |
 
 Intel Macs are not built by CI; build from source on one.
 
@@ -37,10 +37,10 @@ Intel Macs are not built by CI; build from source on one.
      ```
      Or install the file you downloaded:
      ```bash
-     sudo apt install ./LangSweet_0.1.3_amd64.deb      # Debian, Ubuntu
-     sudo dnf install ./LangSweet-0.1.3-1.x86_64.rpm   # Fedora, RHEL
+     sudo apt install ./LangSweet_0.1.13_amd64.deb      # Debian, Ubuntu
+     sudo dnf install ./LangSweet-0.1.13-1.x86_64.rpm   # Fedora, RHEL
      ```
-     (on arm64, use the `arm64.deb` / `aarch64.rpm` file instead.) The AppImage needs no installation (`chmod +x LangSweet_0.1.3_*.AppImage`, then run it).
+     (on arm64, use the `arm64.deb` / `aarch64.rpm` file instead.) The AppImage needs no installation (`chmod +x LangSweet_0.1.13_*.AppImage`, then run it).
 
    The builds are not signed with an Apple Developer ID or a Windows code-signing certificate yet, so macOS and Windows warn before the first launch: see [Opening an unsigned build](#opening-an-unsigned-build).
 2. **Follow the Welcome window**, which opens the first time (later: tray icon → **Getting Started…**): it asks which language to translate into and lets you try a first translation. On macOS, click **Open System Settings** there and enable LangSweet in Privacy & Security → **Accessibility**, so it can read the text you select.
