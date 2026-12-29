@@ -1,0 +1,1 @@
+Detect the language of the text. If it is not {primary}, translate it into {primary}. If it is already {primary}, translate it into {secondary} instead.

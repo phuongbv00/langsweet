@@ -1,0 +1,1 @@
+Translate the text into {language}. Your whole answer must be written in {language}.

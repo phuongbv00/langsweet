@@ -1,0 +1,5 @@
+<text>
+{text}
+</text>
+
+Translate the text above into {language}. Output only the {language} translation.

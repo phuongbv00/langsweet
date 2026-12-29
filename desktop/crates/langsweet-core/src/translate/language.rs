@@ -131,6 +131,12 @@ fn language_for(lang: whatlang::Lang) -> Language {
     Language::with_id(id).expect("known language id")
 }
 
+/// The prompt name of every language [`detect`] can answer.
+#[cfg(test)]
+pub(super) fn detectable() -> Vec<String> {
+    whatlang::Lang::all().iter().map(|&lang| language_for(lang).prompt_name).collect()
+}
+
 /// Picks the target: `primary`, unless the text is already in `primary` → `secondary`.
 pub fn target_for(source: Option<&Language>, primary: &Language, secondary: &Language) -> TranslationTarget {
     match source {

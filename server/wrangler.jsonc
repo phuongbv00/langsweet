@@ -9,6 +9,9 @@
   "observability": { "enabled": false },
   "durable_objects": { "bindings": [{ "name": "LEDGER", "class_name": "Ledger" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Ledger"] }],
+  // Requests per network and minute, whatever they ask for. Approximate, and counted separately in
+  // each Cloudflare location: it holds off floods, the limits below are the exact ones.
+  "ratelimits": [{ "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }],
   "secrets": { "required": ["UPSTREAM_KEY", "TOKEN_SECRET"] },
   "vars": {
     // "anthropic" (Claude) or "openai" (any OpenAI-compatible service, e.g. UPSTREAM_URL

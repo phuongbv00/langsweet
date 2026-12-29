@@ -1,7 +1,7 @@
 //! Commands of the app shell (prefix `app_` / `shortcuts_`).
 
 use langsweet_core::llm::{ChatRequest, FreeQuota, ModelInfo, complete};
-use langsweet_core::translate::Language;
+use langsweet_core::translate::{Language, prompt::connection_test};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
@@ -206,7 +206,8 @@ pub async fn app_test_connection(app: AppHandle, choice: LlmChoice) -> Result<St
         return Err("Pick a provider first.".into());
     }
     let provider = llm::provider(&app, &settings, &choice).await;
-    let reply = complete(provider.as_ref(), ChatRequest::single("Reply with exactly the word OK.", "ping"))
+    let (system, user) = connection_test();
+    let reply = complete(provider.as_ref(), ChatRequest::single(system, user))
         .await
         .map_err(|e| e.to_string())?;
     Ok(reply.trim().chars().take(40).collect())

@@ -2,6 +2,7 @@
 // It holds the real API key, fixes the model, and limits use per device, per network and in
 // total. It never stores or logs the text.
 
+import { isAppPrompt } from "./prompts"
 import { deviceOf, issueToken, networkOf } from "./token"
 import { type Message, open, UpstreamError } from "./upstream"
 
@@ -26,6 +27,11 @@ export default {
     const route = `${request.method} ${new URL(request.url).pathname}`
     const network = await networkOf(env.TOKEN_SECRET, request.headers.get("cf-connecting-ip") ?? "unknown")
 
+    // Before the ledger, which every other request reaches. Not 429: the app takes that for a daily limit.
+    if (!(await env.RATE_LIMITER.limit({ key: network })).success) {
+      return fail(503, "too_fast", "Too many requests from this network. Wait a minute.", { "retry-after": "60" })
+    }
+
     if (route === "POST /v1/devices") {
       if (!(await ledgerOf(env).count(`new:${network}`, env.IP_NEW_DEVICES))) {
         return usedUp("too_many_devices", "Too many new devices on this network today.")
@@ -48,7 +54,7 @@ export default {
   },
 } satisfies ExportedHandler<Env>
 
-/** Exactly what the app sends for one translation: instructions, then the text. Nothing else is accepted. */
+/** One translation: instructions, then the text. */
 function parseMessages(body: unknown): Message[] | null {
   const messages = (body as { messages?: unknown } | null)?.messages
   if (!Array.isArray(messages) || messages.length !== 2) return null
@@ -66,6 +72,10 @@ async function chat(request: Request, env: Env, ctx: ExecutionContext, device: s
   if (!messages) return fail(400, "bad_request", "Expected one system and one user message.")
   if (messages.reduce((n, m) => n + m.content.length, 0) > env.MAX_INPUT_CHARS) {
     return fail(413, "too_long", "This text is too long for LangSweet Free.")
+  }
+
+  if (!isAppPrompt(messages)) {
+    return fail(400, "unknown_prompt", "LangSweet Free does not support this version of the app. Please update LangSweet.")
   }
 
   const cost = (input: number, output: number) => (input * env.PRICE_INPUT + output * env.PRICE_OUTPUT) / 1e6
@@ -99,11 +109,19 @@ async function chat(request: Request, env: Env, ctx: ExecutionContext, device: s
     return fail(502, "upstream", "The translation service is not available right now.")
   }
 
+  // Without the real usage (the client left, or the upstream broke off), settle on the most it can
+  // have been: a token is at least one byte, and 100 more may have been on their way. The quota
+  // counts a likely number instead, in proportion, so that cancelling cannot use up the budget.
+  const settleEstimate = (outputBytes: number) => {
+    const [input, output] = [bytes + 100, Math.min(outputBytes + 100, env.MAX_OUTPUT_TOKENS)]
+    return ledger.settle(reserved.id, guess(input + output), cost(input, output))
+  }
+
   // Read on independently of the client, so that a request it cancels is settled too.
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
   ctx.waitUntil(
     relay(upstream, writable, abort).then(({ usage, outputBytes }) =>
-      usage ? settle(usage.input, usage.output) : settle(guess(bytes), guess(outputBytes)),
+      usage ? settle(usage.input, usage.output) : settleEstimate(outputBytes),
     ),
   )
   return new Response(readable, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } })
@@ -111,11 +129,17 @@ async function chat(request: Request, env: Env, ctx: ExecutionContext, device: s
 
 type Relayed = { usage: { input: number; output: number } | null; outputBytes: number }
 
-/** Copies the SSE stream to the client, reading the token usage on the way. */
+/**
+ * Copies the SSE stream to the client, reading the token usage on the way. It does not wait for
+ * the client to read: what the upstream has written is paid for, so it has to be counted. The
+ * output limit bounds what is buffered.
+ */
 async function relay(from: AsyncIterable<Uint8Array>, to: WritableStream<Uint8Array>, abort: AbortController): Promise<Relayed> {
   const result: Relayed = { usage: null, outputBytes: 0 }
   const decoder = new TextDecoder()
   const writer = to.getWriter()
+  // The client went away: stop paying for the rest.
+  writer.closed.catch(() => abort.abort())
   let buffer = ""
   try {
     for await (const chunk of from) {
@@ -123,12 +147,13 @@ async function relay(from: AsyncIterable<Uint8Array>, to: WritableStream<Uint8Ar
       const lines = buffer.split("\n")
       buffer = lines.pop()!
       for (const line of lines) readEvent(line, result)
-      await writer.write(chunk)
+      writer.write(chunk).catch(() => {})
+      abort.signal.throwIfAborted()
     }
     readEvent(buffer, result)
     await writer.close()
   } catch (error) {
-    // The client went away, or the upstream broke off: stop paying for the rest.
+    // The client went away, or the upstream broke off.
     abort.abort()
     await writer.abort(error).catch(() => {})
   }

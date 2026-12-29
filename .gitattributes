@@ -1,0 +1,2 @@
+# The app embeds these and the server compares them byte for byte: no CRLF on Windows.
+/prompts/** text eol=lf

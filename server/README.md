@@ -3,10 +3,12 @@
 The proxy behind the app's "LangSweet Free" provider: a Cloudflare Worker that holds the real API key, so people can translate without one of their own. It uses Claude (`claude-haiku-5-5`); `UPSTREAM_API` in `wrangler.jsonc` switches it to OpenAI or any OpenAI-compatible service. The app is always answered in the OpenAI format.
 
 - `POST /v1/devices` issues an anonymous, signed device token.
-- `POST /v1/chat/completions` streams one translation (one system and one user message). The model, the output limit and everything else in the request are set here.
+- `POST /v1/chat/completions` streams one translation (one system and one user message). They must be the app's own prompts, from [`prompts/`](../prompts/README.md), so the service cannot be used as a general chatbot; that does not stop instructions inside the text to translate. The model, the output limit and everything else in the request are set here.
 - `GET /v1/quota` tells what is left of the device's quota today.
 
-Limits, per UTC day, are in `wrangler.jsonc`: tokens per device, tokens and new devices per network, and `BUDGET_USD` for everyone together. Each request reserves the most it can cost before it is sent, so the budget holds however many arrive at once. The app is open source and needs no sign-in, so anyone can get a token: the budget is what protects the bill, not the token. Set a spending limit at the model provider too.
+Limits, per UTC day, are in `wrangler.jsonc`: tokens per device, tokens and new devices per network, and `BUDGET_USD` for everyone together. Each request reserves the most it can cost before it is sent, so the budget holds however many arrive at once. It then settles on its real usage or, when it was cancelled and the usage is not known, on an upper estimate. The app is open source and needs no sign-in, so anyone can get a token: the budget is what protects the bill, not the token. Set a spending limit at the model provider too.
+
+`RATE_LIMITER` also limits the requests per network and minute, before they reach the ledger or the model. Refused requests still count as requests to the Worker, so on Cloudflare's free plan (100,000 a day) a flood can still take the service down until midnight UTC. The answer is a 503, because the app takes every 429 for a daily limit.
 
 Texts are never stored or logged. Networks are stored only as keyed hashes, for one day.
 
@@ -25,6 +27,8 @@ LANGSWEET_FREE_URL=http://localhost:8787/v1 npm run tauri dev
 ```
 
 ## Deploy
+
+When the prompts or languages changed, deploy before the app that uses them is released, or LangSweet Free refuses it.
 
 ```bash
 npx wrangler login
