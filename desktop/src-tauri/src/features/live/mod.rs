@@ -6,6 +6,8 @@
 
 mod capture;
 pub mod commands;
+mod level;
+mod recording;
 mod speech;
 mod transcripts;
 mod window;
@@ -15,20 +17,22 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::StreamExt;
-use langsweet_core::live::{self, Command, Line, Memory, Translation, Update};
+use langsweet_core::live::{self, Command, Line, Memory, Source, Translation, Update};
 use langsweet_core::llm::LlmError;
-use langsweet_core::stt::{PcmFrame, SttConfig, SttError, SttSession, audio::read_wav};
+use langsweet_core::stt::{PcmFrame, SttConfig, SttError, SttSession, SttStream, audio::read_wav};
 use langsweet_core::translate::Language;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::mpsc::{self, UnboundedSender};
 
-use self::capture::{Capture, CaptureError};
+use self::capture::{Capture, CaptureError, Keep, Sound};
+use self::level::Meter;
+use self::recording::Recorder;
 use self::transcripts::{Minutes, Store, Transcript, TranscriptId};
 use super::{Feature, ShortcutSpec, TrayItem};
 use crate::app::jobs::Jobs;
 use crate::app::llm::{self, Profile};
-use crate::app::settings::{LiveAudio, Settings, SettingsState};
+use crate::app::settings::{LiveAudio, LiveSettings, Settings, SettingsState};
 use crate::app::shortcuts::ShortcutStatus;
 use crate::features::selection::display_accelerator;
 
@@ -42,10 +46,16 @@ const SAVE_JOB: &str = "live.save";
 const MINUTES_JOB: &str = "live.minutes";
 /// How much of a talk a crash can cost.
 const SAVE_EVERY: Duration = Duration::from_secs(3);
+/// How much of the user's notes goes into the minutes, in characters.
+const LONGEST_NOTES: usize = 4000;
 const TRANSCRIPTS_ID: &str = "live.transcripts";
 
 const VIEW_EVENT: &str = "live://view";
 const LINE_EVENT: &str = "live://line";
+/// How loud a source is now ([`LevelView`]).
+const LEVEL_EVENT: &str = "live://level";
+/// A microphone was connected or disconnected.
+const MICROPHONES_EVENT: &str = "live://microphones";
 const RESET_EVENT: &str = "live://reset";
 /// The saved transcripts changed.
 const TRANSCRIPTS_EVENT: &str = "live://transcripts";
@@ -63,6 +73,23 @@ impl Feature for LiveFeature {
 
     fn setup(&self, app: &AppHandle) -> tauri::Result<()> {
         app.manage(LiveState::default());
+        let watcher = app.clone();
+        capture::watch_microphones(move || {
+            let _ = watcher.emit(MICROPHONES_EVENT, ());
+        });
+        let app_ = app.clone();
+        // The sound of talks that ended with the app, or with a crash.
+        std::thread::spawn(move || {
+            if let Ok(store) = store(&app_) {
+                for id in store.uncompressed().into_iter().filter(|&id| !is_running(&app_, id)) {
+                    if store.load(id).is_ok_and(|transcript| !transcript.lines.is_empty()) {
+                        compress(&app_, &store, id);
+                    } else {
+                        let _ = std::fs::remove_file(store.recording_path(id));
+                    }
+                }
+            }
+        });
         window::create(app)
     }
 
@@ -95,7 +122,7 @@ impl Feature for LiveFeature {
                 enabled: false,
             });
         }
-        items.push(TrayItem { id: TRANSCRIPTS_ID.into(), text: "Live Transcripts…".into(), enabled: true });
+        items.push(TrayItem { id: TRANSCRIPTS_ID.into(), text: "Live Records…".into(), enabled: true });
         items
     }
 
@@ -108,6 +135,7 @@ impl Feature for LiveFeature {
     }
 
     fn on_exit(&self, app: &AppHandle) {
+        window::remember(app);
         save(app);
     }
 
@@ -133,8 +161,7 @@ impl Feature for LiveFeature {
 
     fn on_settings_changed(&self, app: &AppHandle, previous: &Settings, current: &Settings) {
         let state = app.state::<LiveState>();
-        let (before, after) = (&previous.features.live, &current.features.live);
-        let sound = |s: &crate::app::settings::LiveSettings| (s.audio, s.source_language.clone());
+        let sound = |s: &Settings| (sounds(&s.features.live), speech::spoken(&s.features.live.source_language, &target(s).id));
         let translation = |s: &Settings| {
             let live = &s.features.live;
             (live.llm.clone(), s.profile_of(&live.llm).cloned(), target(s), live.source_language.clone(), live.context.clone())
@@ -143,7 +170,7 @@ impl Feature for LiveFeature {
         let mut inner = state.inner.lock().unwrap();
         inner.describe(app, current);
         let translate = inner.talk.is_some() && (translation(previous) != translation(current) || inner.notice_needs_settings);
-        let listen = matches!(inner.view.status, Status::Preparing | Status::Listening) && sound(before) != sound(after);
+        let listen = matches!(inner.view.status, Status::Preparing | Status::Listening) && sound(previous) != sound(current);
         if listen {
             inner.stop_listening();
             inner.view.status = Status::Preparing;
@@ -200,6 +227,8 @@ pub struct LiveView {
     pub needs: Option<Needs>,
     /// A problem with the translation; listening goes on.
     pub notice: Option<String>,
+    /// While the speech model is downloaded.
+    pub download_percent: Option<u8>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -250,6 +279,8 @@ struct Inner {
     /// The running talk; there is none before the first start.
     talk: Option<UnboundedSender<Command>>,
     listening: Option<Listening>,
+    /// The sound of the talk, if it is kept.
+    recorder: Option<Arc<Recorder>>,
     /// Of the next speech session.
     next_listen: u64,
     error_needs: Option<Needs>,
@@ -259,8 +290,9 @@ struct Inner {
 }
 
 struct Listening {
-    id: u64,
-    _capture: Capture,
+    /// The speech sessions, one for each thing it listens to.
+    ids: Vec<u64>,
+    _captures: Vec<Capture>,
 }
 
 impl LiveState {
@@ -274,6 +306,9 @@ impl Inner {
     /// Emits under the lock, so that what the window gets is in order and never from a talk
     /// that is over.
     fn publish(&mut self, app: &AppHandle) {
+        if self.view.status != Status::Preparing {
+            self.view.download_percent = None;
+        }
         self.view.needs = match (&self.view.error, &self.view.notice) {
             (Some(_), _) => self.error_needs,
             (None, Some(_)) => self.notice_needs_settings.then_some(Needs::Settings),
@@ -300,6 +335,7 @@ impl Inner {
     fn stop_listening(&mut self) {
         self.view.elapsed_ms = self.elapsed();
         self.view.running_since = None;
+        self.view.download_percent = None;
         self.listening = None;
     }
 
@@ -389,7 +425,7 @@ fn reset(app: &AppHandle) {
         // Even if nothing new was said: how long it was is known only now.
         let state = app.state::<LiveState>();
         let mut inner = state.inner.lock().unwrap();
-        inner.unsaved = !inner.lines.is_empty();
+        inner.unsaved = true;
     }
     save(app);
     let jobs = app.state::<Jobs>();
@@ -398,6 +434,12 @@ fn reset(app: &AppHandle) {
     }
     let state = app.state::<LiveState>();
     let mut inner = state.inner.lock().unwrap();
+    if let Some(id) = inner.view.transcript_id {
+        let recorder = inner.recorder.take();
+        let (app, empty) = (app.clone(), inner.lines.iter().all(|line| line.source.is_empty() && line.tentative.is_empty()));
+        inner.listening = None;
+        std::thread::spawn(move || finish_recording(&app, id, recorder, empty));
+    }
     let session_id = inner.view.session_id + 1;
     *inner = Inner { view: LiveView { session_id, ..LiveView::default() }, ..Inner::default() };
     inner.describe(app, &app.state::<SettingsState>().get());
@@ -417,6 +459,57 @@ fn store(app: &AppHandle) -> Result<Store, String> {
     Ok(Store(app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("transcripts")))
 }
 
+/// Whether `id` is the talk in the popup.
+fn is_running(app: &AppHandle, id: TranscriptId) -> bool {
+    app.state::<LiveState>().inner.lock().unwrap().view.transcript_id == Some(id)
+}
+
+/// Keeps the user's notes about a talk.
+fn save_notes(app: &AppHandle, id: TranscriptId, notes: &str) -> Result<(), String> {
+    let store = store(app)?;
+    let is_running = is_running(app, id);
+    // Not of a talk that was deleted meanwhile.
+    if !is_running && store.load(id).is_err() {
+        return Ok(());
+    }
+    store.save_notes(id, notes)?;
+    if is_running {
+        // A talk in which nothing was said yet is kept for its notes.
+        app.state::<LiveState>().inner.lock().unwrap().unsaved = true;
+    }
+    Ok(())
+}
+
+/// After a talk: its sound becomes small, or is deleted if nothing was said (`empty`).
+fn finish_recording(app: &AppHandle, id: TranscriptId, recorder: Option<Arc<Recorder>>, empty: bool) {
+    let Ok(store) = store(app) else { return };
+    if empty {
+        let _ = std::fs::remove_file(store.recording_path(id));
+    } else if let Some(recorder) = recorder {
+        // The devices bring their last sound while they are stopped.
+        for _ in 0..50 {
+            if Arc::strong_count(&recorder) == 1 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        if let Err(error) = recorder.sync() {
+            log::error!("could not finish the recording: {error}");
+        }
+        drop(recorder);
+        compress(app, &store, id);
+    }
+}
+
+fn compress(app: &AppHandle, store: &Store, id: TranscriptId) {
+    match recording::compress(&store.recording_path(id), &store.compressed_path(id)) {
+        Ok(()) => {
+            let _ = app.emit_to(window::TRANSCRIPTS_LABEL, TRANSCRIPTS_EVENT, ());
+        }
+        Err(error) => log::warn!("the recording {id} stays uncompressed: {error}"),
+    }
+}
+
 /// Writes the transcript of the running talk if something was said since the last time.
 fn save(app: &AppHandle) {
     let state = app.state::<LiveState>();
@@ -425,6 +518,9 @@ fn save(app: &AppHandle) {
         let mut inner = state.inner.lock().unwrap();
         let Some(id) = inner.view.transcript_id.filter(|_| inner.unsaved) else { return };
         inner.unsaved = false;
+        if let Some(Err(error)) = inner.recorder.as_ref().map(|recorder| recorder.sync()) {
+            log::error!("could not save the recording: {error}");
+        }
         let mut lines = inner.lines.clone();
         for line in &mut lines {
             // Still being said: as far as it is known.
@@ -441,7 +537,8 @@ fn save(app: &AppHandle) {
             lines,
         }
     };
-    if transcript.lines.is_empty() {
+    // Without a word it is worth keeping only for the notes.
+    if transcript.lines.is_empty() && store(app).is_ok_and(|store| store.notes(transcript.id).trim().is_empty()) {
         return;
     }
     match store(app).and_then(|store| store.save(&transcript)) {
@@ -482,7 +579,9 @@ fn write_minutes(app: &AppHandle, id: TranscriptId) {
                 let settings = app.state::<SettingsState>().get();
                 let provider = llm::provider(&app, &settings, &settings.features.live.llm).await;
                 let language = Language::with_id(&transcript.target_language).unwrap_or_else(|| settings.general.primary());
-                let mut answer = live::minutes(provider, &transcript.lines, &language, &transcript.context);
+                let notes: String = store.notes(id).chars().take(LONGEST_NOTES).collect();
+                let brief = [transcript.context.trim(), notes.trim()].join("\n");
+                let mut answer = live::minutes(provider, &transcript.lines, &language, brief.trim());
                 loop {
                     match answer.next().await {
                         Some(Ok(chunk)) => {
@@ -536,7 +635,7 @@ fn on_update(app: &AppHandle, session_id: u64, update: Update) {
             inner.publish(app);
         }
         // Sessions stopped on purpose end too: only the current one matters.
-        Update::Ended { id, error } if inner.listening.as_ref().is_some_and(|l| l.id == id) => {
+        Update::Ended { id, error } if inner.listening.as_ref().is_some_and(|l| l.ids.contains(&id)) => {
             match error {
                 Some(error) => inner.fail(error.to_string(), error.needs_settings().then_some(Needs::Settings)),
                 None => {
@@ -591,14 +690,19 @@ fn listen_soon(app: &AppHandle) {
             return; // stopped meanwhile
         }
         match result {
-            Ok((capture, events)) => {
-                let id = inner.next_listen;
-                inner.next_listen += 1;
+            Ok(heard) => {
                 let offset_ms = inner.elapsed();
-                if let Some(talk) = &inner.talk {
-                    let _ = talk.send(Command::Listen { id, events, offset_ms });
+                let (mut ids, mut captures) = (Vec::new(), Vec::new());
+                for Heard { capture, events, from } in heard {
+                    let id = inner.next_listen;
+                    inner.next_listen += 1;
+                    if let Some(talk) = &inner.talk {
+                        let _ = talk.send(Command::Listen { id, events, offset_ms, from });
+                    }
+                    ids.push(id);
+                    captures.push(capture);
                 }
-                inner.listening = Some(Listening { id, _capture: capture });
+                inner.listening = Some(Listening { ids, _captures: captures });
                 inner.view.status = Status::Listening;
                 inner.view.running_since = Some(now());
             }
@@ -608,12 +712,62 @@ fn listen_soon(app: &AppHandle) {
     });
 }
 
-async fn listen(app: &AppHandle, settings: &Settings) -> Result<(Capture, langsweet_core::stt::SttStream), (String, Option<Needs>)> {
+/// Shows how much of the speech model is downloaded; at the end it is being loaded.
+fn show_download(app: &AppHandle, percent: u8) {
+    let percent = (percent < 100).then_some(percent);
+    let state = app.state::<LiveState>();
+    let mut inner = state.inner.lock().unwrap();
+    if inner.view.status == Status::Preparing && inner.view.download_percent != percent {
+        inner.view.download_percent = percent;
+        inner.publish(app);
+    }
+}
+
+/// For the meters in the popup. Keep in sync with `LiveLevel` in src/lib/ipc.ts.
+#[derive(Clone, Copy, Serialize)]
+struct LevelView {
+    source: Source,
+    /// From 0 to 1.
+    level: f32,
+}
+
+/// The recorder of the running talk, and how far the talk is; none if its sound is not `kept`.
+fn recorder(app: &AppHandle, kept: bool) -> Option<(Arc<Recorder>, u64)> {
+    let state = app.state::<LiveState>();
+    let mut inner = state.inner.lock().unwrap();
+    let id = inner.view.transcript_id.filter(|_| kept)?;
+    if inner.recorder.is_none() {
+        match store(app).and_then(|store| Recorder::create(&store.recording_path(id)).map_err(|e| e.to_string())) {
+            Ok(recorder) => inner.recorder = Some(recorder),
+            Err(error) => log::error!("could not start the recording: {error}"),
+        }
+    }
+    inner.recorder.clone().map(|recorder| (recorder, inner.elapsed()))
+}
+
+/// What to listen to with these settings.
+fn sounds(live: &LiveSettings) -> Vec<Sound> {
+    let microphone = Sound::Microphone(live.microphone.clone());
+    match live.audio {
+        LiveAudio::System => vec![Sound::System],
+        LiveAudio::Microphone => vec![microphone],
+        LiveAudio::Both => vec![Sound::System, microphone],
+    }
+}
+
+/// Sound on its way to the recognizer, and what that hears.
+struct Heard {
+    capture: Capture,
+    events: SttStream,
+    from: Option<Source>,
+}
+
+async fn listen(app: &AppHandle, settings: &Settings) -> Result<Vec<Heard>, (String, Option<Needs>)> {
     let speech_error = |e: SttError| (e.to_string(), e.needs_settings().then_some(Needs::Settings));
     let sound_error = |e: CaptureError| {
         let needs = match e {
-            CaptureError::Denied(LiveAudio::Microphone) => Some(Needs::Microphone),
-            CaptureError::Denied(LiveAudio::System) => Some(Needs::SystemAudio),
+            CaptureError::Denied(Sound::Microphone(_)) => Some(Needs::Microphone),
+            CaptureError::Denied(Sound::System) => Some(Needs::SystemAudio),
             CaptureError::Failed(_) => None,
         };
         (e.to_string(), needs)
@@ -621,18 +775,41 @@ async fn listen(app: &AppHandle, settings: &Settings) -> Result<(Capture, langsw
     let live = &settings.features.live;
     let state = app.state::<LiveState>();
     let recording = state.recording.lock().unwrap().clone();
+    let sounds = sounds(live);
     if recording.is_none() {
-        capture::permission(live.audio).await.map_err(sound_error)?;
+        for sound in &sounds {
+            capture::permission(sound).await.map_err(sound_error)?;
+        }
     }
-    let provider = speech::provider(app, &state.speech, &live.source_language).await.map_err(speech_error)?;
-    let config = SttConfig { languages: vec![live.source_language.clone()], key_terms: key_terms(&live.context) };
-    let SttSession { audio, events } = provider.open(config);
+    let languages = speech::spoken(&live.source_language, &target(settings).id);
+    let provider = speech::provider(app, &state.speech, &languages, |percent| show_download(app, percent)).await.map_err(speech_error)?;
+    let config = SttConfig { languages, key_terms: key_terms(&live.context) };
     let rate = provider.capabilities().sample_rate;
-    let capture = match recording {
-        Some(recording) => capture::play(recording, RECORDING_RATE, audio),
-        None => capture::start(live.audio, rate, audio).await.map_err(sound_error)?,
+    // All that is heard is recorded, and shown in the popup as it comes.
+    let keep = |source: Source| -> Keep {
+        let track = recorder(app, live.keep_audio && rate == recording::RATE).map(|(recorder, offset_ms)| recorder.track(offset_ms));
+        let (app, meter) = (app.clone(), Mutex::new(Meter::new()));
+        Box::new(move |samples| {
+            if let Some(track) = &track {
+                track.add(samples);
+            }
+            if let Some(level) = meter.lock().unwrap().add(samples) {
+                let _ = app.emit_to(window::LABEL, LEVEL_EVENT, LevelView { source, level });
+            }
+        })
     };
-    Ok((capture, events))
+    if let Some(recording) = recording {
+        let SttSession { audio, events } = provider.open(config);
+        return Ok(vec![Heard { capture: capture::play(recording, RECORDING_RATE, audio, keep(Source::System)), events, from: None }]);
+    }
+    let mut heard = Vec::new();
+    for sound in sounds {
+        let from = if sound == Sound::System { Source::System } else { Source::Microphone };
+        let SttSession { audio, events } = provider.open(config.clone());
+        let capture = capture::start(sound, rate, audio, keep(from)).await.map_err(sound_error)?;
+        heard.push(Heard { capture, events, from: Some(from) });
+    }
+    Ok(heard)
 }
 
 /// The names and terms in the user's note, for the recognizer: its short pieces. Sentences are

@@ -4,6 +4,7 @@
 //! benchmark both use it, so what is measured is what people get.
 
 mod conversation;
+mod echo;
 mod minutes;
 
 use std::collections::{HashMap, HashSet};
@@ -51,6 +52,16 @@ pub enum LineStatus {
     Error,
 }
 
+/// Where a line was heard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Source {
+    /// What the computer plays: the others in a call.
+    System,
+    /// The user, or everyone in the room.
+    Microphone,
+}
+
 /// Something that was said, up to a pause.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -66,6 +77,10 @@ pub struct Line {
     pub status: LineStatus,
     /// Later lines made it clearer, and the translation was corrected.
     pub revised: bool,
+    /// BCP 47 tag of what was spoken, if the recognizer tells.
+    pub language: Option<String>,
+    /// Unknown for a recording.
+    pub heard_from: Option<Source>,
 }
 
 pub enum Translation {
@@ -77,7 +92,7 @@ pub enum Translation {
 pub enum Command {
     /// Listen to one more speech session; the ones before go on until they end. `id` comes back
     /// in [`Update::Ended`]; `offset_ms` is when it started, on the clock of the talk.
-    Listen { id: u64, events: SttStream, offset_ms: u64 },
+    Listen { id: u64, events: SttStream, offset_ms: u64, from: Option<Source> },
     /// How to translate from the next line on. Until the first one, lines wait.
     Translate(Translation),
 }
@@ -99,10 +114,12 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: impl FnMut(U
         updates,
         lines: Vec::new(),
         items: HashMap::new(),
+        times: HashMap::new(),
         sessions: HashSet::new(),
         speech: SelectAll::new(),
         translation: None,
         waiting: Vec::new(),
+        kept: Vec::new(),
         answer: None,
         notes: None,
         failures: 0,
@@ -155,6 +172,7 @@ async fn until(time: Option<Instant>) {
 struct Heard {
     id: u64,
     offset_ms: u64,
+    from: Option<Source>,
     /// `None`: the session is over.
     event: Option<Result<SttEvent, SttError>>,
 }
@@ -177,7 +195,7 @@ struct Notes {
 
 enum Translating {
     Keep,
-    To { provider: Arc<dyn ChatProvider>, conversation: Conversation },
+    To { provider: Arc<dyn ChatProvider>, conversation: Box<Conversation>, target: Language },
 }
 
 struct Talk<F> {
@@ -185,12 +203,16 @@ struct Talk<F> {
     /// Line n is at n - 1.
     lines: Vec<Line>,
     items: HashMap<(u64, ItemId), usize>,
+    /// From when to when finished lines were said, as far as the recognizer tells.
+    times: HashMap<usize, (u64, u64)>,
     /// Speech sessions that have not ended.
     sessions: HashSet<u64>,
     speech: SelectAll<Pin<Box<dyn Stream<Item = Heard> + Send>>>,
     translation: Option<Translating>,
     /// Finished lines without a translation, in order.
     waiting: Vec<usize>,
+    /// Lines said in the target language that the conversation with the model does not have yet.
+    kept: Vec<usize>,
     /// One answer at a time: the next request needs it as context. Lines that come meanwhile go
     /// together into that next one.
     answer: Option<Answer>,
@@ -204,14 +226,15 @@ struct Talk<F> {
 impl<F: FnMut(Update) + Send> Talk<F> {
     fn command(&mut self, command: Command) {
         match command {
-            Command::Listen { id, events, offset_ms } => {
-                let heard = move |event| Heard { id, offset_ms, event };
+            Command::Listen { id, events, offset_ms, from } => {
+                let heard = move |event| Heard { id, offset_ms, from, event };
                 self.sessions.insert(id);
                 self.speech.push(Box::pin(events.map(Some).chain(stream::once(async { None })).map(heard)));
             }
             Command::Translate(translation) => {
                 self.requeue_answer();
                 self.notes = None;
+                self.kept.clear();
                 let before = match self.translation.take() {
                     Some(Translating::To { conversation, .. }) => Some(conversation),
                     _ => None,
@@ -221,12 +244,12 @@ impl<F: FnMut(Update) + Send> Talk<F> {
                     Translation::To { provider, target, brief, memory } => {
                         let conversation = match before {
                             Some(mut conversation) => {
-                                conversation.change(target, brief, memory);
+                                conversation.change(target.clone(), brief, memory);
                                 conversation
                             }
-                            None => Conversation::new(target, brief, memory),
+                            None => Box::new(Conversation::new(target.clone(), brief, memory)),
                         };
-                        Translating::To { provider, conversation }
+                        Translating::To { provider, conversation, target }
                     }
                 });
                 (self.failures, self.retry_at, self.blocked) = (0, None, false);
@@ -235,16 +258,20 @@ impl<F: FnMut(Update) + Send> Talk<F> {
         }
     }
 
-    fn heard(&mut self, Heard { id, offset_ms, event }: Heard) {
+    fn heard(&mut self, Heard { id, offset_ms, from, event }: Heard) {
         match event {
             Some(Ok(SttEvent::Transcript { item, stable, tentative })) => {
                 let line = self.line_of(id, item, offset_ms);
                 let line = &mut self.lines[line - 1];
                 if let Some(time) = stable.iter().find_map(|s| s.time) {
                     line.start_ms = offset_ms + time.start_ms;
+                    let end = stable.iter().rev().find_map(|s| s.time).unwrap_or(time).end_ms;
+                    self.times.insert(line.id, (line.start_ms, offset_ms + end));
                 }
                 line.source = stable.iter().map(|s| s.text.as_str()).collect::<String>().trim().to_string();
                 line.tentative = tentative;
+                line.language = stable.iter().find_map(|s| s.language.clone()).or(line.language.take());
+                line.heard_from = from;
                 let line = line.clone();
                 (self.updates)(Update::Line(line));
             }
@@ -285,6 +312,28 @@ impl<F: FnMut(Update) + Send> Talk<F> {
             self.waiting.push(id);
         }
         self.show(id);
+        self.drop_echo(id);
+    }
+
+    /// Without headphones the microphone hears what the computer plays too: what both heard at
+    /// the same time counts once. Either of the two can be recognized first.
+    fn drop_echo(&mut self, id: usize) {
+        let echoes = |a: &Line, b: &Line| {
+            let (microphone, system) = if a.heard_from == Some(Source::Microphone) { (a, b) } else { (b, a) };
+            let (Some(&heard), Some(&played)) = (self.times.get(&microphone.id), self.times.get(&system.id)) else { return None };
+            let pair = (microphone.heard_from, system.heard_from) == (Some(Source::Microphone), Some(Source::System));
+            (pair && echo::is_echo((&microphone.source, heard), (&system.source, played))).then_some(microphone.id)
+        };
+        let line = &self.lines[id - 1];
+        // Only the latest lines can be from the same time.
+        let echo: Vec<usize> = self.lines.iter().rev().take(20).filter_map(|other| echoes(line, other)).collect();
+        for id in echo {
+            let line = &mut self.lines[id - 1];
+            (line.source, line.translation, line.status) = (String::new(), None, LineStatus::Done);
+            self.waiting.retain(|&waiting| waiting != id);
+            self.kept.retain(|&kept| kept != id);
+            self.show(id);
+        }
     }
 
     fn end_speech(&mut self, id: u64, error: Option<SttError>) {
@@ -313,9 +362,22 @@ impl<F: FnMut(Update) + Send> Talk<F> {
         }
     }
 
+    /// Lines said in the target language need no translation.
+    fn keep_target(&mut self) {
+        let Some(Translating::To { target, .. }) = &self.translation else { return };
+        let is_target = |id: &usize| self.lines[id - 1].language.as_deref().is_some_and(|l| base(l) == base(&target.id));
+        let (kept, waiting): (Vec<_>, Vec<_>) = self.waiting.iter().copied().partition(is_target);
+        if !kept.is_empty() {
+            self.waiting = waiting;
+            self.kept.extend(&kept);
+            self.set_status(&kept, LineStatus::Kept);
+        }
+    }
+
     /// Asks for the translation of everything that waits, if nothing speaks against it. When no
     /// more commands can come (`open` is false), lines that cannot be translated are given up.
     fn start_answer(&mut self, open: bool) {
+        self.keep_target();
         if self.answer.is_some() || self.waiting.is_empty() {
             return;
         }
@@ -326,14 +388,22 @@ impl<F: FnMut(Update) + Send> Talk<F> {
         if self.blocked || self.retry_at.is_some() {
             return;
         }
-        let Some(translation) = &self.translation else { return };
+        let Some(translation) = &mut self.translation else { return };
         let ids: Vec<usize> = match translation {
             Translating::Keep => std::mem::take(&mut self.waiting),
             Translating::To { .. } => self.waiting.drain(..self.waiting.len().min(BATCH)).collect(),
         };
         match translation {
             Translating::Keep => self.set_status(&ids, LineStatus::Kept),
-            Translating::To { provider, conversation } => {
+            Translating::To { provider, conversation, .. } => {
+                // What was said in between, as if the model had translated it: a question in the
+                // target language makes the reply to it clear.
+                let (before, after): (Vec<_>, Vec<_>) = std::mem::take(&mut self.kept).into_iter().partition(|&id| id < ids[0]);
+                self.kept = after;
+                if !before.is_empty() {
+                    let said: Vec<_> = before.iter().map(|&id| (id, self.lines[id - 1].source.as_str())).collect();
+                    conversation.record_kept(&said);
+                }
                 let lines: Vec<_> = ids.iter().map(|&id| (id, self.lines[id - 1].source.as_str())).collect();
                 let stream = provider.stream(conversation.request(&lines));
                 self.answer = Some(Answer { stream, text: String::new(), lines: ids.clone(), heard_at: Instant::now() });
@@ -348,9 +418,12 @@ impl<F: FnMut(Update) + Send> Talk<F> {
                 let Some(answer) = &mut self.answer else { return };
                 answer.text.push_str(&chunk);
                 answer.heard_at = Instant::now();
-                let translations = parse(&answer.text);
+                let translations = parse(&answer.text, |id| said(&self.lines, id));
                 let changed: Vec<usize> = answer.lines.iter().copied().filter(|id| {
                     let line = &mut self.lines[id - 1];
+                    if line.source.is_empty() {
+                        return false; // an echo, as it turned out
+                    }
                     match translations.get(id).filter(|text| !text.is_empty() && line.translation.as_ref() != Some(text)) {
                         Some(text) => line.translation = Some(text.clone()),
                         None => return false,
@@ -366,12 +439,12 @@ impl<F: FnMut(Update) + Send> Talk<F> {
 
     fn finish_answer(&mut self) {
         let Some(answer) = self.answer.take() else { return };
-        let translations = parse(&answer.text);
+        let translations = parse(&answer.text, |id| said(&self.lines, id));
         if let Some(Translating::To { conversation, .. }) = &mut self.translation {
             let lines: Vec<_> = answer.lines.iter().map(|&id| (id, self.lines[id - 1].source.as_str())).collect();
             conversation.record(&lines, &answer.text);
         }
-        for &id in &answer.lines {
+        for &id in answer.lines.iter().filter(|&&id| !self.lines[id - 1].source.is_empty()).collect::<Vec<_>>() {
             let translated = self.lines[id - 1].translation.is_some();
             self.set_status(&[id], if translated { LineStatus::Done } else { LineStatus::Error });
         }
@@ -431,7 +504,7 @@ impl<F: FnMut(Update) + Send> Talk<F> {
         if self.notes.is_some() || self.failures > 0 || self.blocked {
             return;
         }
-        if let Some(Translating::To { provider, conversation }) = &self.translation
+        if let Some(Translating::To { provider, conversation, .. }) = &self.translation
             && let Some((turns, request)) = conversation.notes_request()
         {
             self.notes = Some(Notes { stream: provider.stream(request), text: String::new(), turns });
@@ -460,6 +533,16 @@ impl<F: FnMut(Update) + Send> Talk<F> {
             }
         }
     }
+}
+
+/// "zh-Hans" → "zh".
+fn base(language: &str) -> &str {
+    language.split('-').next().unwrap_or(language)
+}
+
+/// What was said in line `id`, a number that the model gave.
+fn said(lines: &[Line], id: usize) -> &str {
+    id.checked_sub(1).and_then(|i| lines.get(i)).map_or("", |line| &line.source)
 }
 
 #[cfg(test)]
@@ -511,7 +594,7 @@ mod tests {
     }
 
     fn said(item: ItemId, text: &str) -> [Result<SttEvent, SttError>; 2] {
-        let time = Some(TimeRange { start_ms: 100, end_ms: 200 });
+        let time = Some(TimeRange { start_ms: 100, end_ms: 2200 });
         let stable = vec![Span { text: text.into(), time, speaker: None, language: None }];
         [Ok(SttEvent::Transcript { item, stable, tentative: String::new() }), Ok(SttEvent::EndOfUtterance { item })]
     }
@@ -545,7 +628,7 @@ mod tests {
     }
 
     fn listen(events: SttStream) -> Command {
-        Command::Listen { id: 1, events, offset_ms: 1000 }
+        Command::Listen { id: 1, events, offset_ms: 1000, from: None }
     }
 
     fn texts(lines: &[Line]) -> Vec<(&str, LineStatus)> {
@@ -579,6 +662,49 @@ mod tests {
         let (lines, _) = play(vec![translate(&model), listen(events)]).await;
         assert_eq!(texts(&lines), [("a", LineStatus::Done), ("b", LineStatus::Done), ("c", LineStatus::Done)]);
         assert_eq!(model.requests.lock().unwrap()[1].messages[2].content, "[2] B\n[3] C");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_is_said_in_the_target_language_is_kept() {
+        let vi = |item, text: &str| {
+            let mut events = said(item, text);
+            if let Ok(SttEvent::Transcript { stable, .. }) = &mut events[0] {
+                stable[0].language = Some("vi-VN".into());
+            }
+            events
+        };
+        let model = model(vec![vec![Ok("[1] a")], vec![Ok("[4] d")]]);
+        let events = speech(vec![
+            (0, said(1, "A").into()),
+            (5, vi(2, "Bao giờ xong?").into()),
+            (0, vi(3, "Tuần sau à?").into()),
+            (0, said(4, "D").into()),
+            (5, vi(5, "Vâng.").into()),
+        ]);
+        let listen = Command::Listen { id: 1, events, offset_ms: 0, from: Some(Source::Microphone) };
+        let (lines, _) = play(vec![translate(&model), listen]).await;
+        let kept = ("", LineStatus::Kept);
+        assert_eq!(texts(&lines), [("a", LineStatus::Done), kept, kept, ("d", LineStatus::Done), kept]);
+        assert_eq!((lines[1].source.as_str(), lines[1].language.as_deref()), ("Bao giờ xong?", Some("vi-VN")));
+        assert!(lines.iter().all(|l| l.heard_from == Some(Source::Microphone)));
+        // Never asked for, but the model knows it when the reply comes.
+        let requests = model.requests.lock().unwrap();
+        let messages: Vec<_> = requests[1].messages.iter().map(|m| m.content.as_str()).collect();
+        let between = "[2] Bao giờ xong?\n[3] Tuần sau à?";
+        assert_eq!(messages, ["[1] A", "[1] a", between, between, "[4] D"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_echo_in_the_microphone_counts_once() {
+        let model = model(vec![vec![Ok("[1] x")], vec![Ok("[2] a")], vec![Ok("[3] b")]]);
+        let system = speech(vec![(1, said(1, "来週の火曜日までに見積もりを送ります。").into())]);
+        // Recognized first, a bit differently; then something of the user's own.
+        let echo = speech(vec![(0, said(1, "来週の火曜日まで見積りを送ります。").into()), (4, said(2, "分かりました。").into())]);
+        let listen = |id, events, from| Command::Listen { id, events, offset_ms: 0, from: Some(from) };
+        let commands = vec![translate(&model), listen(1, system, Source::System), listen(2, echo, Source::Microphone)];
+        let (lines, _) = play(commands).await;
+        assert_eq!(texts(&lines), [("", LineStatus::Done), ("a", LineStatus::Done), ("b", LineStatus::Done)]);
+        assert!(lines[0].source.is_empty() && !lines[1].source.is_empty());
     }
 
     #[tokio::test(start_paused = true)]

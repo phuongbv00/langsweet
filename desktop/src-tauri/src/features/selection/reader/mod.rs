@@ -20,16 +20,39 @@ pub enum ReadError {
     AccessibilityDenied,
 }
 
-/// The selected text, trimmed; `None` when nothing is selected.
-pub fn read_selected_text() -> Result<Option<String>, ReadError> {
-    #[cfg(target_os = "macos")]
-    let text = macos::read()?;
-    #[cfg(target_os = "windows")]
-    let text = windows::read();
-    #[cfg(target_os = "linux")]
-    let text = linux::read();
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Selection {
+    /// Trimmed, never empty.
+    pub text: String,
+    /// The white space selected around it, such as the line break at the end of a whole line:
+    /// a replacement must keep it. Only known for text that can surely be edited: pasted into a
+    /// terminal, a line break would run the command.
+    pub before: String,
+    pub after: String,
+}
 
-    Ok(text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()))
+impl Selection {
+    fn new(selected: &str, editable: bool) -> Option<Self> {
+        let text = selected.trim();
+        if text.is_empty() {
+            return None;
+        }
+        let around = |white: &str| if editable { white.to_string() } else { String::new() };
+        let start = selected.len() - selected.trim_start().len();
+        Some(Self { text: text.into(), before: around(&selected[..start]), after: around(&selected[start + text.len()..]) })
+    }
+}
+
+/// `None` when nothing is selected.
+pub fn read_selected_text() -> Result<Option<Selection>, ReadError> {
+    #[cfg(target_os = "macos")]
+    let (text, editable) = macos::read()?;
+    #[cfg(target_os = "windows")]
+    let (text, editable) = (windows::read(), false);
+    #[cfg(target_os = "linux")]
+    let (text, editable) = (linux::read(), false);
+
+    Ok(text.and_then(|text| Selection::new(&text, editable)))
 }
 
 /// Clipboard-based fallback for Windows and Linux: empty the clipboard, ask the
@@ -106,4 +129,18 @@ pub(super) fn press_ctrl(letter: char) {
     let _ = enigo.key(Key::Control, Direction::Press);
     let _ = enigo.key(key, Direction::Click);
     let _ = enigo.key(Key::Control, Direction::Release);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Selection;
+
+    #[test]
+    fn keeps_the_white_space_around_editable_text_only() {
+        let selection = Selection::new("  Xin chào \r\n", true).unwrap();
+        assert_eq!((&*selection.before, &*selection.text, &*selection.after), ("  ", "Xin chào", " \r\n"));
+        let selection = Selection::new("ls\n", false).unwrap();
+        assert_eq!(selection, Selection { text: "ls".into(), ..Default::default() });
+        assert_eq!(Selection::new(" \n", true), None);
+    }
 }

@@ -28,6 +28,8 @@ pub type PcmFrame = Vec<i16>;
 pub enum LanguageMode {
     /// Exactly one language, chosen beforehand.
     One,
+    /// One or more, chosen beforehand. With several, [`Span::language`] tells which one was spoken.
+    Chosen,
     /// Any number of likely languages; with none, the provider finds out by itself.
     Hints,
 }
@@ -61,6 +63,7 @@ impl SttConfig {
     pub fn check(&self, capabilities: &SttCapabilities) -> Result<(), SttError> {
         match capabilities.languages {
             LanguageMode::One if self.languages.len() != 1 => Err(SttError::LanguageRequired),
+            LanguageMode::Chosen if self.languages.is_empty() => Err(SttError::LanguageRequired),
             _ => Ok(()),
         }
     }
@@ -146,6 +149,9 @@ mod tests {
         assert_eq!(config(&["ja"]).check(&capabilities), Ok(()));
         assert_eq!(config(&[]).check(&capabilities), Err(SttError::LanguageRequired));
         assert_eq!(config(&["ja", "en"]).check(&capabilities), Err(SttError::LanguageRequired));
+        capabilities.languages = LanguageMode::Chosen;
+        assert_eq!(config(&[]).check(&capabilities), Err(SttError::LanguageRequired));
+        assert_eq!(config(&["ja", "en"]).check(&capabilities), Ok(()));
         capabilities.languages = LanguageMode::Hints;
         assert_eq!(config(&[]).check(&capabilities), Ok(()));
         assert_eq!(config(&["ja", "en"]).check(&capabilities), Ok(()));

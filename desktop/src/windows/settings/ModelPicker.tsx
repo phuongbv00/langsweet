@@ -90,7 +90,7 @@ export function ModelPicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button variant="outline" className="w-56 justify-between font-normal" disabled={disabled} aria-label={label}>
-          <span className={cn("truncate", !value && "text-muted-foreground")}>{value || defaultModel || "Pick a model"}</span>
+          <span className={cn("truncate", !value && "text-muted-foreground")}>{value || defaultModel || "Choose a model"}</span>
           <ChevronDown className="text-muted-foreground" />
         </Button>
       </PopoverTrigger>
@@ -131,7 +131,7 @@ export function ModelPicker({
               <Spinner /> Loading models…
             </div>
           ) : (
-            options.length === 0 && <div className="px-2 py-1.5 text-xs text-muted-foreground">No models.</div>
+            options.length === 0 && <div className="px-2 py-1.5 text-xs text-muted-foreground">No models found.</div>
           )}
         </div>
       </PopoverContent>

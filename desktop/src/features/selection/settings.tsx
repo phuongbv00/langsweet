@@ -33,7 +33,7 @@ function SelectionSettings() {
           description={
             failed ? (
               <span className="text-destructive">
-                This shortcut could not be registered — another app may be using it. Pick a different one.
+                This shortcut is unavailable. Another app may be using it. Choose a different one.
               </span>
             ) : (
               "Select text in any app, then press the shortcut. Click to record a new one (with Ctrl, Alt or ⌘); Esc cancels."

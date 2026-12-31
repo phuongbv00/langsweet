@@ -10,7 +10,7 @@ export type ProviderType = "free" | "claude" | "openai" | "openrouter" | "custom
 
 /** What using LangSweet Free means for the user's text (see server/). */
 export const FREE_NOTE =
-  "No API key needed. Your text, and what is said in a talk you translate live, goes through LangSweet's server to Anthropic (Claude); LangSweet does not store it."
+  "No API key required. The text you translate, including transcripts of live sessions, is sent through LangSweet's server to Anthropic (Claude). LangSweet does not store it."
 
 /** The types a provider can be created with. Stored as a profile's `kind` and `baseURL`. */
 export const PROVIDERS: Record<ProviderType, { label: string; kind: ProviderKind; baseURL?: string; keyHint: string }> = {
@@ -20,20 +20,20 @@ export const PROVIDERS: Record<ProviderType, { label: string; kind: ProviderKind
     baseURL: "langsweet://free", // FREE_BASE_URL in app/llm.rs
     keyHint: "",
   },
-  claude: { label: "Claude", kind: "claude", keyHint: "Get one at console.anthropic.com → API Keys." },
+  claude: { label: "Claude", kind: "claude", keyHint: "Create one at console.anthropic.com → API Keys." },
   openai: {
     label: "OpenAI",
     kind: "openAICompatible",
     baseURL: "https://api.openai.com/v1",
-    keyHint: "Get one at platform.openai.com → API keys.",
+    keyHint: "Create one at platform.openai.com → API keys.",
   },
   openrouter: {
     label: "OpenRouter",
     kind: "openAICompatible",
     baseURL: "https://openrouter.ai/api/v1",
-    keyHint: "Get one at openrouter.ai → Keys.",
+    keyHint: "Create one at openrouter.ai → Keys.",
   },
-  custom: { label: "Custom", kind: "openAICompatible", keyHint: "Optional: local servers such as Ollama need none." },
+  custom: { label: "Custom", kind: "openAICompatible", keyHint: "Optional. Local servers such as Ollama do not need one." },
 }
 
 export const PROVIDER_TYPES = Object.keys(PROVIDERS) as ProviderType[]

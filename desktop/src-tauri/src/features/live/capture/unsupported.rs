@@ -1,7 +1,6 @@
 //! Windows and Linux: not yet.
 
-use super::CaptureError;
-use crate::app::settings::LiveAudio;
+use super::{CaptureError, Microphone, Sound};
 
 pub fn supported() -> bool {
     false
@@ -11,14 +10,18 @@ pub fn system_audio() -> bool {
     false
 }
 
-pub async fn permission(_audio: LiveAudio) -> Result<(), CaptureError> {
+pub async fn permission(_sound: &Sound) -> Result<(), CaptureError> {
     Ok(())
+}
+
+pub fn microphones() -> Vec<Microphone> {
+    Vec::new()
 }
 
 pub struct Device;
 
 impl Device {
-    pub fn open<S>(_audio: LiveAudio, _sink: impl FnOnce(u32) -> S) -> Result<Self, CaptureError>
+    pub fn open<S>(_sound: &Sound, _sink: impl FnOnce(u32) -> S) -> Result<Self, CaptureError>
     where
         S: FnMut(&[f32]) + Send + 'static,
     {
@@ -29,3 +32,5 @@ impl Device {
         true
     }
 }
+
+pub fn watch_microphones(_changed: impl Fn() + Send + Sync + 'static) {}

@@ -129,12 +129,16 @@ pub struct LiveSettings {
     pub hotkey: String,
     pub llm: LlmChoice,
     pub audio: LiveAudio,
+    /// Its id (`live_microphones`); none, or one that is not there = the system's default.
+    pub microphone: Option<String>,
     /// Id of the language that is spoken.
     pub source_language: String,
     /// Id of the language to translate into; none = the primary language.
     pub target_language: Option<String>,
-    /// What the user notes about the talk: topic, names, terms.
+    /// What the user notes about their talks: topic, names, terms.
     pub context: String,
+    /// Keep the sound of a talk with its transcript, on this computer.
+    pub keep_audio: bool,
 }
 
 impl Default for LiveSettings {
@@ -143,9 +147,11 @@ impl Default for LiveSettings {
             hotkey: "Alt+KeyL".into(),
             llm: LlmChoice::default(),
             audio: LiveAudio::System,
+            microphone: None,
             source_language: "ja".into(),
             target_language: None,
             context: String::new(),
+            keep_audio: true,
         }
     }
 }
@@ -158,6 +164,8 @@ pub enum LiveAudio {
     #[default]
     System,
     Microphone,
+    /// The others in a call, and the user.
+    Both,
 }
 
 impl Settings {
@@ -206,7 +214,7 @@ impl Settings {
             return Err("LangSweet Free is built in.".into());
         }
         if !profile.id.is_empty() {
-            let stored = self.profiles.iter_mut().find(|p| p.id == profile.id).ok_or("No such AI service.")?;
+            let stored = self.profiles.iter_mut().find(|p| p.id == profile.id).ok_or("This AI service no longer exists.")?;
             stored.label = profile.label;
             stored.base_url = profile.base_url;
             return Ok(stored.clone());

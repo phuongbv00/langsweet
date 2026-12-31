@@ -51,7 +51,7 @@ export function GeneralSettings() {
       </Section>
 
       <Section title="Appearance">
-        <Row label="Theme" description="System follows your OS light or dark setting.">
+        <Row label="Theme" description="System follows the light or dark setting of your computer.">
           <Select
             value={settings.general.theme}
             onValueChange={(theme) => update((s) => void (s.general.theme = theme as ThemePreference))}
@@ -71,7 +71,7 @@ export function GeneralSettings() {
       <Section title="System">
         <Row
           label="Launch at login"
-          description="Start LangSweet in the background when you sign in."
+          description="Starts LangSweet in the background when you sign in."
           htmlFor="launch-at-login"
         >
           <Switch

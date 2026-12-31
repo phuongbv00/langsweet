@@ -34,7 +34,7 @@ export function UpdatesSection() {
   let action: React.ReactNode
   switch (view.status) {
     case "checking":
-      description = "Checking for a new version…"
+      description = "Checking for updates…"
       action = (
         <Button variant="secondary" disabled>
           <Spinner /> Checking
@@ -42,7 +42,7 @@ export function UpdatesSection() {
       )
       break
     case "upToDate":
-      description = `LangSweet ${current} is the latest version.`
+      description = `LangSweet ${current} is up to date.`
       action = (
         <>
           <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -55,7 +55,7 @@ export function UpdatesSection() {
       )
       break
     case "available":
-      description = `LangSweet ${found} is available (you have ${current}). LangSweet restarts to finish.`
+      description = `LangSweet ${found} is available (you have ${current}). LangSweet restarts to complete the update.`
       action = <Button onClick={() => updater.install()}>Update and restart</Button>
       break
     case "downloading":
@@ -92,7 +92,7 @@ export function UpdatesSection() {
       </Row>
       <Row
         label="Check automatically"
-        description="Look for a new version when LangSweet starts and every few hours. Nothing is installed until you choose to."
+        description="Checks when LangSweet starts and every few hours. Updates are installed only when you choose to."
         htmlFor="check-updates"
       >
         <Switch

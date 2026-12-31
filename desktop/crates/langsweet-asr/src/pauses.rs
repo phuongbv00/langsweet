@@ -15,6 +15,8 @@ const PAUSE_MS: usize = 500;
 const LONG_MS: usize = 10_000;
 const SHORT_PAUSE_MS: usize = 200;
 const MAX_MS: usize = 25_000;
+/// Silence within a piece after which another person may be speaking.
+const TURN_MS: usize = 160;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cut {
@@ -23,6 +25,8 @@ pub enum Cut {
     /// The first chunk of a piece.
     Start,
     Continue,
+    /// Speech goes on after a short silence: perhaps someone else, in another language.
+    Resume,
     /// The last chunk of a piece.
     End,
 }
@@ -47,13 +51,14 @@ impl Pauses {
             return Cut::Start;
         }
         self.length_ms += CHUNK_MS;
+        let quiet_before = self.quiet_ms;
         self.quiet_ms = if self.voiced { 0 } else { self.quiet_ms + CHUNK_MS };
         let enough = if self.length_ms >= LONG_MS { SHORT_PAUSE_MS } else { PAUSE_MS };
         if self.quiet_ms >= enough || self.length_ms >= MAX_MS {
             self.length_ms = 0;
             return Cut::End;
         }
-        Cut::Continue
+        if self.voiced && quiet_before >= TURN_MS { Cut::Resume } else { Cut::Continue }
     }
 }
 

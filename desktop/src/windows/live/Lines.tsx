@@ -1,4 +1,4 @@
-import { ArrowDown } from "lucide-react"
+import { ArrowDown, Mic } from "lucide-react"
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -11,10 +11,13 @@ const END = 24
 /** The transcript. It follows the newest line until the user scrolls up. */
 export const Lines = memo(function Lines({
   lines,
+  both,
   sourceLanguage,
   targetLanguage,
 }: {
   lines: LiveLine[]
+  /** Some were heard from the computer and some from the microphone. */
+  both: boolean
   sourceLanguage: string
   targetLanguage: string
 }) {
@@ -54,9 +57,9 @@ export const Lines = memo(function Lines({
   return (
     <div className="relative min-h-0 flex-1">
       <div ref={scroller} onScroll={onScroll} className="h-full overflow-y-auto">
-        <div ref={content} className="px-5 pt-1 pb-3">
+        <div ref={content} className="px-4 pt-1 pb-3">
           {lines.map((line) => (
-            <Line key={line.id} line={line} sourceLanguage={sourceLanguage} targetLanguage={targetLanguage} />
+            <Line key={line.id} line={line} marked={both && line.heardFrom === "microphone"} sourceLanguage={sourceLanguage} targetLanguage={targetLanguage} />
           ))}
         </div>
       </div>
@@ -77,14 +80,17 @@ export const Lines = memo(function Lines({
   )
 })
 
-const MAIN = "text-[15px] leading-relaxed"
+const MAIN = "text-[15px] leading-relaxed font-medium"
 
 const Line = memo(function Line({
   line,
+  marked,
   sourceLanguage,
   targetLanguage,
 }: {
   line: LiveLine
+  /** Show that it comes from the microphone. */
+  marked: boolean
   sourceLanguage: string
   targetLanguage: string
 }) {
@@ -93,8 +99,9 @@ const Line = memo(function Line({
 
   return (
     // `lang` picks the right glyphs: Chinese and Japanese share code points.
-    <div className="selectable py-1.5 wrap-anywhere [contain-intrinsic-size:auto_4rem] [content-visibility:auto]">
-      <p lang={sourceLanguage} dir="auto" className={kept ? MAIN : "text-xs leading-normal text-muted-foreground"}>
+    <div className="py-1.5 wrap-anywhere [contain-intrinsic-size:auto_4rem] [content-visibility:auto]">
+      <p lang={line.language ?? sourceLanguage} dir="auto" className={kept ? MAIN : "text-[13px] leading-normal text-muted-foreground"}>
+        {marked && <Mic role="img" aria-label="Microphone:" className="mr-1 inline size-3 align-baseline text-primary" />}
         {source}
         {tentative && <span className="italic opacity-60">{tentative}</span>}
       </p>

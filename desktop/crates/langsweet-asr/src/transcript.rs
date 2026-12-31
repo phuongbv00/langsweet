@@ -12,6 +12,7 @@ const ENDS: [char; 6] = ['.', '?', '!', '。', '？', '！'];
 pub struct Transcript {
     /// Written without spaces, which tinyasr takes for having no sentence end.
     spaceless: bool,
+    language: String,
     item: ItemId,
     /// The current item was reported and has not ended.
     open: bool,
@@ -24,13 +25,14 @@ pub struct Transcript {
 }
 
 impl Transcript {
-    pub fn new(language: &str) -> Self {
-        let spaceless = matches!(language.split('-').next(), Some("ja" | "zh" | "yue"));
-        Self { spaceless, item: 1, ..Self::default() }
+    pub fn new() -> Self {
+        Self { item: 1, ..Self::default() }
     }
 
-    /// The next events are about a new piece of audio.
-    pub fn start_piece(&mut self, offset_ms: u64) {
+    /// The next events are about a new piece of audio, in `language`.
+    pub fn start_piece(&mut self, offset_ms: u64, language: &str) {
+        self.spaceless = matches!(language.split('-').next(), Some("ja" | "zh" | "yue"));
+        self.language = language.into();
         self.offset_ms = offset_ms;
         self.since_ms = offset_ms;
         self.shown.clear();
@@ -101,7 +103,7 @@ impl Transcript {
         let start_ms = ms(words[0].start).max(self.last_start_ms);
         let end_ms = ms(words[words.len() - 1].end).max(start_ms);
         self.last_start_ms = start_ms;
-        let span = Span { text, time: Some(TimeRange { start_ms, end_ms }), ..Span::default() };
+        let span = Span { text, time: Some(TimeRange { start_ms, end_ms }), language: Some(self.language.clone()), ..Span::default() };
         out.push(SttEvent::Transcript { item: self.item, stable: vec![span], tentative: String::new() });
         self.end_item(out);
     }
@@ -140,9 +142,9 @@ mod tests {
 
     /// Runs one piece that starts at 1000 ms; gives the finished items and the last tentative text.
     fn run(language: &str, events: Vec<(u64, Event)>, end_ms: u64) -> Vec<(ItemId, String)> {
-        let mut transcript = Transcript::new(language);
+        let mut transcript = Transcript::new();
         let mut out = Vec::new();
-        transcript.start_piece(1000);
+        transcript.start_piece(1000, language);
         for (now, event) in events {
             transcript.apply(event, now, &mut out);
         }
@@ -189,19 +191,20 @@ mod tests {
 
     #[test]
     fn sentences_and_times_of_a_language_with_spaces() {
-        let mut transcript = Transcript::new("vi");
+        let mut transcript = Transcript::new();
         let mut out = Vec::new();
-        transcript.start_piece(1000);
+        transcript.start_piece(1000, "vi");
         transcript.apply(partial(&[word("Chào", 0.0, 0.2), word("bạn", 0.3, 0.5)]), 1600, &mut out);
         transcript.apply(Event::Commit(vec![word("Chào", 0.0, 0.2), word("bạn.", 0.3, 0.5)]), 2000, &mut out);
         transcript.apply(partial(&[]), 2000, &mut out);
         transcript.end_piece(2500, &mut out);
         let time = Some(TimeRange { start_ms: 1000, end_ms: 1500 });
+        let language = Some("vi".into());
         assert_eq!(
             out,
             [
                 SttEvent::Transcript { item: 1, stable: vec![], tentative: "Chào bạn".into() },
-                SttEvent::Transcript { item: 1, stable: vec![Span { text: "Chào bạn.".into(), time, ..Span::default() }], tentative: String::new() },
+                SttEvent::Transcript { item: 1, stable: vec![Span { text: "Chào bạn.".into(), time, language, ..Span::default() }], tentative: String::new() },
                 SttEvent::EndOfUtterance { item: 1 },
             ]
         );
@@ -209,7 +212,7 @@ mod tests {
 
     #[test]
     fn a_noise_ends_empty() {
-        let mut transcript = Transcript::new("en");
+        let mut transcript = Transcript::new();
         let mut out = Vec::new();
         transcript.apply(partial(&[word("ah", 0.0, 0.1)]), 200, &mut out);
         transcript.end_piece(300, &mut out);

@@ -125,8 +125,8 @@ function LanguageStep() {
   const { settings, catalog, update } = useSettings()
   return (
     <>
-      <Heading title="Which language do you want to read?">
-        Text in other languages is translated into this one. The language of the original text is detected for you.
+      <Heading title="Choose your language">
+        Text in other languages is translated into this one. The original language is detected automatically.
       </Heading>
       <Select
         value={settings.general.primaryLanguage}
@@ -164,7 +164,7 @@ function AccessStep() {
           <ol className="mb-6 flex list-decimal flex-col gap-2 pl-5 text-sm">
             <li>Open System Settings with the button below.</li>
             <li>Turn on LangSweet in the Accessibility list.</li>
-            <li>Come back here.</li>
+            <li>Return to this window.</li>
           </ol>
           <Button className="self-start" onClick={() => app.openAccessibilitySettings()}>
             Open System Settings
@@ -218,7 +218,7 @@ function TryStep() {
 
   return (
     <>
-      <Heading title={translated ? "That's all there is to it" : "Try it"}>
+      <Heading title={translated ? "You are all set" : "Try it"}>
         {translated ? (
           "Select text in any other app and press the same shortcut."
         ) : platform.manualShortcuts ? (
@@ -248,8 +248,8 @@ function TryStep() {
         <div className="mt-4 flex items-center justify-between gap-6">
           <p className={cn("text-[13px] leading-snug", failed ? "text-destructive" : "text-muted-foreground")}>
             {failed
-              ? "This shortcut could not be registered: another app may be using it. Click it to pick a different one."
-              : "Want another shortcut? Click it, then press the new one."}
+              ? "This shortcut is unavailable. Another app may be using it. Click it to choose a different one."
+              : "To change the shortcut, click it and press the new one."}
           </p>
           <HotkeyRecorder
             value={hotkey}
@@ -263,7 +263,7 @@ function TryStep() {
       )}
       <p className="mt-auto pt-5 text-xs leading-snug text-muted-foreground">
         {!profile ? (
-          "No AI service is set up yet."
+          "No AI service has been set up."
         ) : free ? (
           <>You are using LangSweet Free. {FREE_NOTE}</>
         ) : (

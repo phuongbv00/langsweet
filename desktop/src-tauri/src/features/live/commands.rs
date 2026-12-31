@@ -24,13 +24,6 @@ pub fn live_stop(app: AppHandle) {
     super::stop(&app);
 }
 
-/// Starts a new talk; the one before is kept as a transcript.
-#[tauri::command]
-pub fn live_new(app: AppHandle) {
-    super::reset(&app);
-    super::start(&app);
-}
-
 /// Stops listening and hides the popup; what was said is kept as a transcript.
 #[tauri::command]
 pub fn live_close(app: AppHandle) {
@@ -41,9 +34,9 @@ pub fn live_close(app: AppHandle) {
 #[serde(rename_all = "camelCase")]
 pub struct LiveOptions {
     audio: LiveAudio,
+    microphone: Option<String>,
     source_language: String,
     target_language: Option<String>,
-    context: String,
 }
 
 /// Saves the choices made in the popup. A running session goes on with them (`on_settings_changed`).
@@ -52,9 +45,9 @@ pub fn live_configure(app: AppHandle, options: LiveOptions) -> Result<(), String
     let mut settings = app.state::<SettingsState>().get();
     let live = &mut settings.features.live;
     live.audio = options.audio;
+    live.microphone = options.microphone;
     live.source_language = options.source_language;
     live.target_language = options.target_language;
-    live.context = options.context;
     crate::app::commands::save(&app, settings).map(|_| ())
 }
 
@@ -69,6 +62,12 @@ pub struct LiveSupport {
 #[tauri::command]
 pub fn live_support() -> LiveSupport {
     LiveSupport { supported: capture::supported(), system_audio: capture::system_audio(), languages: speech::languages() }
+}
+
+/// The microphones that are connected now.
+#[tauri::command(async)] // off the main thread: a device may take a while to answer
+pub fn live_microphones() -> Vec<capture::Microphone> {
+    capture::microphones()
 }
 
 /// macOS: System Settings → Privacy & Security, at the permission for `kind`.
@@ -100,20 +99,43 @@ pub struct TranscriptDetail {
     minutes: Option<Minutes>,
     /// Minutes that are being written, or could not be.
     writing: Option<MinutesView>,
+    /// The file with its sound, once the talk is over.
+    audio: Option<std::path::PathBuf>,
 }
 
 #[tauri::command(async)]
 pub fn live_transcript(app: AppHandle, state: State<LiveState>, id: TranscriptId) -> Result<TranscriptDetail, String> {
     let store = store(&app)?;
     let writing = state.minutes.lock().unwrap().clone().filter(|view| view.transcript_id == id);
-    Ok(TranscriptDetail { transcript: store.load(id)?, minutes: store.minutes(id), writing })
+    let audio = store.sound(id).filter(|_| state.snapshot().view.transcript_id != Some(id));
+    Ok(TranscriptDetail { transcript: store.load(id)?, minutes: store.minutes(id), writing, audio })
+}
+
+#[tauri::command]
+pub fn live_notes(app: AppHandle, id: TranscriptId) -> Result<String, String> {
+    Ok(store(&app)?.notes(id))
+}
+
+/// Called on each change. On the main thread, so that they are saved in order.
+#[tauri::command]
+pub fn live_notes_save(app: AppHandle, id: TranscriptId, text: String) -> Result<(), String> {
+    super::save_notes(&app, id, &text)
+}
+
+/// macOS: the popup or one of its edges (see `window::drag`) was grabbed, or is dragged.
+#[tauri::command]
+pub fn live_drag(app: AppHandle, edges: String, start: bool) {
+    #[cfg(target_os = "macos")]
+    if start { window::drag::start(&app) } else { window::drag::to(&app, &edges) }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, edges, start);
 }
 
 /// Deletes a talk and its minutes for good. Not the one in the popup, which would be saved again.
 #[tauri::command(async)]
 pub fn live_transcript_delete(app: AppHandle, state: State<LiveState>, id: TranscriptId) -> Result<(), String> {
     if state.snapshot().view.transcript_id == Some(id) {
-        return Err("This talk is still open. Close the live popup first.".into());
+        return Err("This session is still open. Close the live window first.".into());
     }
     if state.minutes.lock().unwrap().as_ref().is_some_and(|view| view.transcript_id == id) {
         super::cancel_minutes(&app);

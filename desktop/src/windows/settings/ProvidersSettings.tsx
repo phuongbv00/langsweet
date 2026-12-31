@@ -51,7 +51,7 @@ export function ProvidersSettings() {
     <>
       <Section
         title="AI Service"
-        footer={`LangSweet uses the selected service for everything. API keys are stored in ${KEY_STORE[platform.os]}.`}
+        footer={`All features use the selected service. API keys are stored in ${KEY_STORE[platform.os]}.`}
       >
         {profiles.length > 0 && (
           <div role="radiogroup" aria-label="AI service in use" className="divide-y">
@@ -81,7 +81,7 @@ export function ProvidersSettings() {
       </Section>
 
       {active && providerOf(active) !== "free" && (
-        <Section title="Models" footer="Selecting another service resets these to its default model.">
+        <Section title="Models" footer="Switching to another service resets these to its default model.">
           {featureLlms
             .filter((f) => !f.os || f.os.includes(platform.os))
             .map((feature) => (
@@ -111,7 +111,7 @@ function ProviderRow({ profile, check, onEdit }: { profile: ProfileInfo; check?:
     ) : type === "free" ? (
       <FreeUsage usage={usage} />
     ) : !profile.hasKey && type !== "custom" ? (
-      <span className="text-destructive">No API key yet</span>
+      <span className="text-destructive">No API key</span>
     ) : (
       service !== profile.label && service
     )
@@ -119,7 +119,7 @@ function ProviderRow({ profile, check, onEdit }: { profile: ProfileInfo; check?:
   return (
     <div className="flex min-h-14 items-center gap-2 py-2">
       {/* The radio button lies under its content, so that the content can hold the info button. */}
-      <div className="relative flex min-w-0 flex-1 items-center gap-3 py-1.5">
+      <div className={cn("relative flex min-w-0 flex-1 gap-3 py-1.5", status ? "items-start" : "items-center")}>
         <button
           type="button"
           role="radio"
@@ -131,6 +131,8 @@ function ProviderRow({ profile, check, onEdit }: { profile: ProfileInfo; check?:
         <span
           className={cn(
             "pointer-events-none relative flex size-4 shrink-0 items-center justify-center rounded-full border",
+            // Level with the name, the first of several lines.
+            status && "mt-0.5",
             profile.active ? "border-primary bg-primary" : "border-input",
           )}
         >
@@ -173,15 +175,15 @@ function FreeUsage({ usage }: { usage?: Usage }) {
   return (
     <span className="flex flex-col gap-1.5">
       <span className="flex justify-between gap-3">
-        <span>Free with daily limits</span>
-        {started && <span className="tabular-nums">Reset at {timeOf(usage.resetsAt)}</span>}
+        <span>Free, with daily limits</span>
+        {started && <span className="tabular-nums">Resets at {timeOf(usage.resetsAt)}</span>}
       </span>
       <UsageBar label="Translations" used={usage?.used} />
       {usage?.live !== undefined && <UsageBar label="Live translation" used={usage.live} />}
       {usage?.minutes !== undefined && (
         <span className="flex justify-between gap-3">
-          <span>Meeting minutes</span>
-          <span className={cn("tabular-nums", usage.minutes === 0 && "text-destructive")}>{usage.minutes === 1 ? "1 talk" : `${usage.minutes} talks`} left today</span>
+          <span>Session recaps</span>
+          <span className={cn("tabular-nums", usage.minutes === 0 && "text-destructive")}>{usage.minutes} left today</span>
         </span>
       )}
     </span>
@@ -414,7 +416,7 @@ function ProviderForm({
                 })
               }
             >
-              Delete it and its API key?
+              Delete this service and its API key?
             </Button>
           ) : (
             <Button type="button" variant="ghost" className="mr-auto" onClick={() => setConfirming(true)}>
@@ -445,7 +447,7 @@ function ModelRow({ feature, profile }: { feature: FeatureLlm; profile: ProfileI
   return (
     <Row
       label={feature.title}
-      description={test.description(needsModel ? <span className="text-destructive">Pick a model.</span> : undefined)}
+      description={test.description(needsModel ? <span className="text-destructive">Choose a model.</span> : undefined)}
     >
       <ModelPicker
         profileId={profile.id}

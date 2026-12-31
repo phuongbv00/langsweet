@@ -101,6 +101,10 @@ mod macos {
             std::thread::sleep(Duration::from_millis(10));
         }
         std::thread::sleep(Duration::from_millis(60));
+        // The user may have gone to another app meanwhile.
+        if frontmost_pid() != Some(pid) {
+            return Err("Another app came to the front.".into());
+        }
 
         let pasteboard = NSPasteboard::generalPasteboard();
         let saved = snapshot(&pasteboard);

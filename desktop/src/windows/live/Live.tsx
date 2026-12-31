@@ -1,21 +1,5 @@
-import { writeText } from "@tauri-apps/plugin-clipboard-manager"
-import {
-  ArrowRight,
-  AudioLines,
-  Check,
-  ChevronDown,
-  Copy,
-  FileText,
-  Mic,
-  NotebookPen,
-  Play,
-  Plus,
-  Square,
-  TriangleAlert,
-  Volume2,
-  X,
-} from "lucide-react"
-import { type ReactNode, useEffect, useMemo, useState } from "react"
+import { ArrowRight, AudioLines, ChevronDown, History, NotebookPen, Play, Square, TriangleAlert, X } from "lucide-react"
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -27,7 +11,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { FRAME_INSET, WindowFrame } from "@/components/WindowFrame"
@@ -35,7 +18,6 @@ import {
   app,
   type Language,
   live,
-  type LiveAudio,
   type LiveLine,
   type LiveOptions,
   type LiveState,
@@ -44,20 +26,18 @@ import {
   type Settings,
   transcripts,
 } from "@/lib/ipc"
+import { hasBothSources } from "@/lib/lines"
 import { cn } from "@/lib/utils"
-import { providerOf } from "@/windows/settings/profiles"
-import { ContextField } from "./ContextField"
+import { startDrag } from "./drag"
 import { Lines } from "./Lines"
+import { Meters } from "./Meters"
+import { NotesField } from "./NotesField"
 import { ResizeHandles } from "./ResizeHandles"
+import { SoundPicker } from "./SoundPicker"
 
 const AUTO = "auto"
 /** Keeps menus inside the visible panel. */
 const MENU_MARGIN = FRAME_INSET + 4
-
-const AUDIO: Record<LiveAudio, { label: string; Icon: typeof Mic }> = {
-  system: { label: "System audio", Icon: Volume2 },
-  microphone: { label: "Microphone", Icon: Mic },
-}
 
 /** Lines are ordered by id, and the changed one is nearly always among the last. */
 function withLine(lines: LiveLine[], line: LiveLine): LiveLine[] {
@@ -75,7 +55,8 @@ export function Live() {
   const [languages, setLanguages] = useState<Language[]>([])
   const [support, setSupport] = useState<LiveSupport | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
+  const [notesOpen, setNotesOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let gone = false
@@ -99,11 +80,12 @@ export function Live() {
     }
   }, [])
 
+  // Focus on the popup itself, not a button: a focused button would show its tooltip, over the
+  // first line, as soon as the window appears.
+  const sessionId = state && settings ? state.view.sessionId : null
   useEffect(() => {
-    if (!copied) return
-    const timer = window.setTimeout(() => setCopied(false), 1500)
-    return () => window.clearTimeout(timer)
-  }, [copied])
+    rootRef.current?.focus({ preventScroll: true })
+  }, [sessionId])
 
   const run = (action: Promise<unknown>) => {
     setActionError(null)
@@ -113,12 +95,35 @@ export function Live() {
   const active = state?.view.status === "listening" || state?.view.status === "preparing"
   const toggle = () => run(active ? live.stop() : live.start())
 
-  // Esc closes the popup, or only an open menu; Space stops and resumes. Captured, to see
+  // The window is dragged by anything that is not a control, the text too.
+  const ready = settings !== null
+  useEffect(() => {
+    const root = rootRef.current
+    if (!root) return
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement
+      if (event.button !== 0 || target.closest("button, a, input, textarea, .selectable")) return
+      const onScrollBar = target.scrollHeight > target.clientHeight && event.offsetX >= target.clientWidth
+      if (onScrollBar) return
+      event.preventDefault()
+      root.focus({ preventScroll: true })
+      startDrag(event, root)
+    }
+    root.addEventListener("pointerdown", onPointerDown)
+    return () => root.removeEventListener("pointerdown", onPointerDown)
+  }, [ready])
+
+  // Esc closes the popup, or only an open menu or the notes being written; Space stops and resumes. Captured, to see
   // whether a menu is open before the menu itself handles Esc.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.isComposing || document.querySelector("[data-state=open]:is([role=menu],[role=dialog])")) return
       if (event.key === "Escape") {
+        if (event.target instanceof HTMLTextAreaElement) {
+          setNotesOpen(false)
+          rootRef.current?.focus({ preventScroll: true })
+          return
+        }
         live.close()
       } else if (event.key === " " && !(event.target as HTMLElement).closest?.("button, input, textarea")) {
         event.preventDefault()
@@ -129,9 +134,6 @@ export function Live() {
     return () => window.removeEventListener("keydown", onKey, true)
   })
 
-  const profile = settings?.profiles.find((p) => p.id === settings.features.live.llm.profile)
-  const freeLeft = useFreeLeft(!!profile && providerOf(profile) === "free", active)
-
   // A line without text was only noise.
   const lines = useMemo(() => state?.lines.filter((l) => l.source || l.tentative) ?? [], [state?.lines])
 
@@ -140,26 +142,16 @@ export function Live() {
   const { view } = state
   const options = settings.features.live
   const configure = (change: Partial<LiveOptions>) => {
-    const { audio, sourceLanguage, targetLanguage, context } = options
-    const next: LiveOptions = { audio, sourceLanguage, targetLanguage, context, ...change }
+    const { audio, microphone, sourceLanguage, targetLanguage } = options
+    const next: LiveOptions = { audio, microphone, sourceLanguage, targetLanguage, ...change }
     setSettings({ ...settings, features: { ...settings.features, live: { ...options, ...next } } })
     run(live.configure(next))
   }
-
-  const copyAll = () =>
-    run(
-      writeText(
-        lines
-          .map((l) => [(l.source + l.tentative).trim(), l.translation?.trim()].filter(Boolean).join("\n"))
-          .join("\n\n"),
-      ).then(() => setCopied(true)),
-    )
 
   const nameOf = (id: string) => languages.find((l) => l.id === id)?.displayName ?? id
   // With "Auto" only the backend knows the language it settled on.
   const target = options.targetLanguage ?? (view.targetLanguage || settings.general.primaryLanguage)
   const spoken = languages.filter((l) => support?.languages.includes(l.id))
-  const audio = AUDIO[options.audio]
   const problem = actionError ?? view.error ?? view.notice
   const needs = actionError ? null : view.needs
   const started = view.status !== "idle"
@@ -167,98 +159,60 @@ export function Live() {
 
   return (
     <>
-      <WindowFrame fill>
-        {/* Header: what is translated, and the controls. Dragging the empty area moves the window. */}
-        <header data-tauri-drag-region className="@container shrink-0 px-3 pt-2.5 pb-1.5">
-          <div data-tauri-drag-region className="flex items-center gap-1">
-            {started && (
-              <div data-tauri-drag-region className="flex shrink-0 items-center gap-1.5 pr-1 pl-2 text-xs text-muted-foreground">
-                <StatusDot status={view.status} />
-                <span className="pointer-events-none hidden @md:inline">
-                  <Elapsed view={view} />
-                </span>
-              </div>
-            )}
-
+      <WindowFrame ref={rootRef} tabIndex={-1} fill>
+        {/* What is translated. */}
+        <header className="flex shrink-0 items-center gap-1 px-2.5 pt-2.5 pb-1">
+          <div className="flex min-w-0 items-center">
             <Picker
-              tooltip={`Listen to: ${audio.label}`}
-              label={
-                <>
-                  <audio.Icon />
-                  <span className="hidden @md:inline">{audio.label}</span>
-                </>
-              }
-              value={options.audio}
-              onChange={(value) => configure({ audio: value as LiveAudio })}
+              tooltip="Spoken language"
+              label={<span className="truncate text-muted-foreground">{nameOf(options.sourceLanguage)}</span>}
+              value={options.sourceLanguage}
+              onChange={(sourceLanguage) => configure({ sourceLanguage })}
             >
-              <DropdownMenuRadioItem value="system" disabled={!support?.systemAudio}>
-                {AUDIO.system.label}
-              </DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="microphone">{AUDIO.microphone.label}</DropdownMenuRadioItem>
+              {spoken.map((language) => (
+                <DropdownMenuRadioItem key={language.id} value={language.id}>
+                  {language.displayName}
+                </DropdownMenuRadioItem>
+              ))}
             </Picker>
-
-            <div className="flex min-w-0 items-center">
-              <Picker
-                tooltip="Spoken language"
-                label={<span className="truncate text-muted-foreground">{nameOf(options.sourceLanguage)}</span>}
-                value={options.sourceLanguage}
-                onChange={(sourceLanguage) => configure({ sourceLanguage })}
-              >
-                {spoken.map((language) => (
-                  <DropdownMenuRadioItem key={language.id} value={language.id}>
-                    {language.displayName}
-                  </DropdownMenuRadioItem>
-                ))}
-              </Picker>
-              <ArrowRight className="size-3.5 shrink-0 text-muted-foreground/70" />
-              <Picker
-                tooltip="Translate into"
-                label={<span className="truncate">{nameOf(target)}</span>}
-                value={options.targetLanguage ?? AUTO}
-                onChange={(value) => configure({ targetLanguage: value === AUTO ? null : value })}
-              >
-                <DropdownMenuRadioItem value={AUTO}>Auto (from Settings)</DropdownMenuRadioItem>
-                <DropdownMenuSeparator />
-                {languages.map((language) => (
-                  <DropdownMenuRadioItem key={language.id} value={language.id}>
-                    {language.displayName}
-                  </DropdownMenuRadioItem>
-                ))}
-              </Picker>
-            </div>
-
-            <div data-tauri-drag-region className="h-7 min-w-0 flex-1" />
-
-            <ContextButton value={options.context} onSave={(context) => configure({ context })} />
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button size="icon-sm" aria-label={toggleLabel} onClick={toggle}>
-                  {active ? <Square className="size-3 fill-current" /> : <Play className="size-3.5 fill-current" />}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{toggleLabel} (Space)</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="text-muted-foreground"
-                  aria-label="Close"
-                  onClick={() => live.close()}
-                >
-                  <X />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Close (Esc)</TooltipContent>
-            </Tooltip>
+            <ArrowRight className="size-3.5 shrink-0 text-muted-foreground/70" />
+            <Picker
+              tooltip="Translate into"
+              label={<span className="truncate">{nameOf(target)}</span>}
+              value={options.targetLanguage ?? AUTO}
+              onChange={(value) => configure({ targetLanguage: value === AUTO ? null : value })}
+            >
+              <DropdownMenuRadioItem value={AUTO}>Auto (from Settings)</DropdownMenuRadioItem>
+              <DropdownMenuSeparator />
+              {languages.map((language) => (
+                <DropdownMenuRadioItem key={language.id} value={language.id}>
+                  {language.displayName}
+                </DropdownMenuRadioItem>
+              ))}
+            </Picker>
           </div>
+          <div className="h-7 min-w-3 flex-1" />
+          {started && (
+            <div className="pointer-events-none flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+              <StatusDot status={view.status} />
+              {view.downloadPercent !== null ? `${view.downloadPercent}%` : <Elapsed view={view} />}
+            </div>
+          )}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Close" onClick={() => live.close()}>
+                <X />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent collisionPadding={MENU_MARGIN}>End session and close (Esc)</TooltipContent>
+          </Tooltip>
         </header>
 
         {lines.length > 0 ? (
           <Lines
             key={view.sessionId}
             lines={lines}
+            both={hasBothSources(lines)}
             sourceLanguage={view.sourceLanguage}
             targetLanguage={view.targetLanguage}
           />
@@ -286,44 +240,39 @@ export function Live() {
           </div>
         )}
 
-        <footer data-tauri-drag-region className="@container shrink-0 px-3 pt-1 pb-2">
-          <div data-tauri-drag-region className="flex items-center gap-1 text-xs text-muted-foreground">
-            {started && (
-              <span className="pointer-events-none pl-2 @md:hidden">
-                <Elapsed view={view} />
-              </span>
-            )}
-            <span className="pointer-events-none truncate px-2">
-              {view.providerName}
-              {freeLeft !== null && ` · ${freeLeft}% left today`}
-            </span>
-            <div data-tauri-drag-region className="h-6 flex-1" />
-            <Button variant="ghost" size="xs" disabled={lines.length === 0} onClick={copyAll}>
-              {copied ? <Check /> : <Copy />}
-              {copied ? "Copied" : "Copy all"}
-            </Button>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  aria-label="Transcripts and minutes"
-                  onClick={() => run(transcripts.open((lines.length > 0 && view.transcriptId) || undefined))}
-                >
-                  <FileText /> <span className="hidden @md:inline">Transcripts</span>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent collisionPadding={MENU_MARGIN}>Saved talks, and minutes of this one</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button variant="ghost" size="xs" disabled={lines.length === 0} onClick={() => run(live.startNew())}>
-                  <Plus /> New
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent collisionPadding={MENU_MARGIN}>Save this talk and start a new one</TooltipContent>
-            </Tooltip>
+        {notesOpen && view.transcriptId !== null && (
+          <div className="mx-3 mt-1 flex h-2/5 shrink-0 flex-col rounded-lg border bg-muted/40">
+            <NotesField key={view.transcriptId} id={view.transcriptId} autoFocus className="min-h-0 flex-1 px-3 py-2 text-sm" />
           </div>
+        )}
+
+        {view.status === "listening" && <Meters options={options} />}
+
+        <footer className="flex shrink-0 items-center gap-1 px-2.5 pt-1.5 pb-2.5">
+          <SoundPicker options={options} systemAudio={!!support?.systemAudio} margin={MENU_MARGIN} onChange={configure} />
+          <div className="h-7 min-w-3 flex-1" />
+          <BarButton
+            label="Notes"
+            pressed={notesOpen}
+            disabled={view.transcriptId === null}
+            onClick={() => setNotesOpen(!notesOpen)}
+          >
+            <NotebookPen />
+          </BarButton>
+          <BarButton
+            label="Records"
+            onClick={() => run(transcripts.open((lines.length > 0 && view.transcriptId) || undefined))}
+          >
+            <History />
+          </BarButton>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button size="icon-sm" className="ml-1" aria-label={toggleLabel} onClick={toggle}>
+                {active ? <Square className="size-3 fill-current" /> : <Play className="size-3.5 fill-current" />}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent collisionPadding={MENU_MARGIN}>{toggleLabel} (Space)</TooltipContent>
+          </Tooltip>
         </footer>
       </WindowFrame>
       <ResizeHandles />
@@ -331,26 +280,37 @@ export function Live() {
   )
 }
 
-/** What is left of today's free live translation, in percent, asked again now and then while listening. */
-function useFreeLeft(free: boolean, active: boolean) {
-  const [left, setLeft] = useState<number | null>(null)
-  useEffect(() => {
-    if (!free) return setLeft(null)
-    let gone = false
-    const load = () =>
-      app.freeQuota().then(
-        // Never "0%" while something is left.
-        (quota) => !gone && setLeft(quota?.live == null ? null : Math.ceil(quota.live * 100)),
-        (e) => console.warn(e),
-      )
-    load()
-    const timer = active ? window.setInterval(load, 20_000) : undefined
-    return () => {
-      gone = true
-      window.clearInterval(timer)
-    }
-  }, [free, active])
-  return left
+function BarButton({
+  label,
+  pressed,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string
+  pressed?: boolean
+  disabled?: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant={pressed ? "secondary" : "ghost"}
+          size="icon-sm"
+          className={cn(!pressed && "text-muted-foreground")}
+          aria-label={label}
+          aria-pressed={pressed}
+          disabled={disabled}
+          onClick={onClick}
+        >
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent collisionPadding={MENU_MARGIN}>{label}</TooltipContent>
+    </Tooltip>
+  )
 }
 
 /** A compact dropdown in the header. */
@@ -372,9 +332,9 @@ function Picker({
       <Tooltip>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="sm" className="min-w-0 shrink gap-1 px-1 @md:px-1.5" aria-label={tooltip}>
+            <Button variant="ghost" size="sm" className="min-w-0 shrink gap-1 px-1.5" aria-label={tooltip}>
               {label}
-              <ChevronDown className="hidden size-3! text-muted-foreground/70 @md:block" />
+              <ChevronDown className="size-3! text-muted-foreground/70" />
             </Button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
@@ -390,40 +350,6 @@ function Picker({
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
-  )
-}
-
-function ContextButton({ value, onSave }: { value: string; onSave: (value: string) => void }) {
-  return (
-    <Popover>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <PopoverTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={cn("relative", !value && "text-muted-foreground")}
-              aria-label="About this talk"
-            >
-              <NotebookPen />
-              {value && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-foreground" />}
-            </Button>
-          </PopoverTrigger>
-        </TooltipTrigger>
-        <TooltipContent>About this talk: topic, names, terms</TooltipContent>
-      </Tooltip>
-      <PopoverContent
-        align="end"
-        collisionPadding={MENU_MARGIN}
-        className="flex max-h-(--radix-popover-content-available-height) flex-col gap-1.5 p-2.5"
-        onCloseAutoFocus={(e) => e.preventDefault()}
-      >
-        <label htmlFor="live-context" className="shrink-0 text-xs text-muted-foreground">
-          Topic, names and terms, for a better translation
-        </label>
-        <ContextField id="live-context" value={value} onSave={onSave} className="h-28 min-h-0 shrink" />
-      </PopoverContent>
-    </Popover>
   )
 }
 
@@ -466,20 +392,17 @@ function Elapsed({ view }: { view: LiveView }) {
 }
 
 function Empty({ view }: { view: LiveView }) {
+  const percent = view.downloadPercent
   const [title, hint] =
-    view.status === "preparing"
-      ? [
-          "Getting ready to listen…",
-          "The first time, the speech model is downloaded (about 40 MB) and your system may ask whether LangSweet may listen.",
-        ]
+    percent !== null
+      ? [`Downloading the speech model… ${percent}%`, "This happens once and takes about 40 MB per language."]
+      : view.status === "preparing"
+      ? ["Preparing to listen…", "macOS may ask you to allow LangSweet to listen."]
       : view.status === "listening"
-        ? ["Listening…", view.audio === "system" ? "Play a video or join a call." : "Start speaking."]
-        : ["Not listening", "Press Space to start."]
+        ? ["Listening…", view.audio === "microphone" ? "Start speaking." : "Join a call or play a video."]
+        : ["Paused", "Press Space to start listening."]
   return (
-    <div
-      data-tauri-drag-region
-      className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-6 text-center *:pointer-events-none"
-    >
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-6 text-center *:pointer-events-none">
       {view.status === "preparing" ? (
         <Spinner className="mb-1 size-5 text-muted-foreground" />
       ) : (
@@ -492,6 +415,11 @@ function Empty({ view }: { view: LiveView }) {
       )}
       <p className="text-sm">{title}</p>
       <p className="text-xs text-muted-foreground">{hint}</p>
+      {percent !== null && (
+        <div className="mt-2 h-1 w-48 overflow-hidden rounded-full bg-muted">
+          <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${percent}%` }} />
+        </div>
+      )}
     </div>
   )
 }

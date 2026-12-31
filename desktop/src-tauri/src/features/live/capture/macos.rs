@@ -4,6 +4,7 @@
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::mem::MaybeUninit;
 use std::ptr::{NonNull, null};
+use std::sync::OnceLock;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -15,8 +16,7 @@ use objc2_core_audio_types::{AudioBufferList, AudioStreamBasicDescription, Audio
 use objc2_core_foundation::CFDictionary;
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSOperatingSystemVersion, NSProcessInfo, NSString};
 
-use super::CaptureError;
-use crate::app::settings::LiveAudio;
+use super::{CaptureError, Microphone, Sound};
 
 pub fn supported() -> bool {
     true
@@ -30,13 +30,13 @@ pub fn system_audio() -> bool {
 
 /// Whether LangSweet may listen; for the microphone, asks the user the first time. A device that
 /// may not be heard gives silence and no error, so this has to be known before.
-pub async fn permission(audio: LiveAudio) -> Result<(), CaptureError> {
-    let allowed = match audio {
-        LiveAudio::Microphone => microphone_allowed().await,
+pub async fn permission(sound: &Sound) -> Result<(), CaptureError> {
+    let allowed = match sound {
+        Sound::Microphone(_) => microphone_allowed().await,
         // The system asks by itself when the tap starts.
-        LiveAudio::System => !system_audio_denied(),
+        Sound::System => !system_audio_denied(),
     };
-    if allowed { Ok(()) } else { Err(CaptureError::Denied(audio)) }
+    if allowed { Ok(()) } else { Err(CaptureError::Denied(sound.clone())) }
 }
 
 async fn microphone_allowed() -> bool {
@@ -94,7 +94,7 @@ struct Sink {
 
 /// A running device. Dropping it stops it.
 pub struct Device {
-    audio: LiveAudio,
+    sound: Sound,
     id: AudioObjectID,
     proc: AudioDeviceIOProcID,
     sink: *mut Sink,
@@ -109,23 +109,23 @@ unsafe impl Sync for Device {}
 impl Device {
     /// `sink` gets the device's sample rate and returns what is called with the sound, which is
     /// on a thread that must not wait.
-    pub fn open<S>(audio: LiveAudio, sink: impl FnOnce(u32) -> S) -> Result<Self, CaptureError>
+    pub fn open<S>(sound: &Sound, sink: impl FnOnce(u32) -> S) -> Result<Self, CaptureError>
     where
         S: FnMut(&[f32]) + Send + 'static,
     {
-        let (id, tap) = match audio {
-            LiveAudio::Microphone => (default_microphone()?, None),
-            LiveAudio::System if !system_audio() => {
-                return Err(CaptureError::Failed("listening to this Mac's sound needs macOS 14.4 or later".into()));
+        let (id, tap) = match sound {
+            Sound::Microphone(uid) => (microphone(uid.as_deref())?, None),
+            Sound::System if !system_audio() => {
+                return Err(CaptureError::Failed("computer audio requires macOS 14.4 or later".into()));
             }
-            LiveAudio::System => {
+            Sound::System => {
                 let tap = Tap::new()?;
                 (tap.aggregate, Some(tap))
             }
         };
         let format: AudioStreamBasicDescription = property(id, kAudioDevicePropertyStreamFormat, kAudioObjectPropertyScopeInput)?;
         let sink = Sink { receive: Box::new(sink(format.mSampleRate as u32)), mono: Vec::new() };
-        let mut device = Self { audio, id, proc: None, sink: Box::into_raw(Box::new(sink)), _tap: tap };
+        let mut device = Self { sound: sound.clone(), id, proc: None, sink: Box::into_raw(Box::new(sink)), _tap: tap };
         unsafe {
             check("create", AudioDeviceCreateIOProcID(id, Some(on_sound), device.sink.cast(), NonNull::from(&mut device.proc)))?;
             check("start", AudioDeviceStart(id, device.proc))?;
@@ -135,9 +135,9 @@ impl Device {
 
     /// False once another microphone is the one to use, or this one is gone.
     pub fn current(&self) -> bool {
-        match self.audio {
-            LiveAudio::Microphone => default_microphone().is_ok_and(|id| id == self.id),
-            LiveAudio::System => true,
+        match &self.sound {
+            Sound::Microphone(uid) => microphone(uid.as_deref()).is_ok_and(|id| id == self.id),
+            Sound::System => true,
         }
     }
 }
@@ -189,6 +189,9 @@ unsafe extern "C-unwind" fn on_sound(
     0
 }
 
+/// How the ids of the devices below begin.
+const TAP_UID: &str = "io.github.phuongbv00.langsweet.";
+
 /// Everything the Mac plays, as a device that can be listened to. It is still heard as usual.
 struct Tap {
     tap: AudioObjectID,
@@ -219,7 +222,7 @@ impl Tap {
                 ],
                 &[
                     object(NSString::from_str("LangSweet")),
-                    object(NSString::from_str(&format!("io.github.phuongbv00.langsweet.{}", description.UUID().UUIDString()))),
+                    object(NSString::from_str(&format!("{TAP_UID}{}", description.UUID().UUIDString()))),
                     object(NSNumber::new_bool(true)),
                     object(NSNumber::new_bool(true)),
                     object(NSArray::from_retained_slice(&[tap])),
@@ -254,9 +257,98 @@ fn object<T: objc2::Message>(value: Retained<T>) -> Retained<AnyObject> {
     unsafe { Retained::cast_unchecked(value) }
 }
 
+/// The microphone `uid`, else the system's default.
+fn microphone(uid: Option<&str>) -> Result<AudioObjectID, CaptureError> {
+    let chosen = |uid: &str| devices().into_iter().find(|&id| is_microphone(id) && text(id, kAudioDevicePropertyDeviceUID).as_deref() == Some(uid));
+    uid.and_then(chosen).map_or_else(default_microphone, Ok)
+}
+
+/// Every microphone that is connected, by name.
+pub fn microphones() -> Vec<Microphone> {
+    let default = default_microphone().ok();
+    let describe = |id| {
+        let microphone = Microphone { id: text(id, kAudioDevicePropertyDeviceUID)?, name: text(id, kAudioObjectPropertyName)?, is_default: default == Some(id), bluetooth: is_bluetooth(id) };
+        Some(microphone)
+    };
+    let mut microphones: Vec<_> = devices().into_iter().filter(|&id| is_microphone(id)).filter_map(describe).collect();
+    microphones.sort_by_key(|microphone| microphone.name.to_lowercase());
+    microphones
+}
+
+fn is_bluetooth(id: AudioObjectID) -> bool {
+    property::<u32>(id, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal)
+        .is_ok_and(|kind| kind == kAudioDeviceTransportTypeBluetooth || kind == kAudioDeviceTransportTypeBluetoothLE)
+}
+
+/// Calls `changed` whenever a device comes or goes, or another microphone becomes the default.
+/// Only the first call counts.
+pub fn watch_microphones(changed: impl Fn() + Send + Sync + 'static) {
+    static CHANGED: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+    // On a thread of Core Audio, which must not be held up.
+    unsafe extern "C-unwind" fn listener(_: AudioObjectID, _: u32, _: NonNull<AudioObjectPropertyAddress>, _: *mut c_void) -> i32 {
+        if let Some(changed) = CHANGED.get() {
+            changed();
+        }
+        0
+    }
+    if CHANGED.set(Box::new(changed)).is_err() {
+        return;
+    }
+    for selector in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice] {
+        let address = AudioObjectPropertyAddress {
+            mSelector: selector,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain,
+        };
+        let system = kAudioObjectSystemObject as AudioObjectID;
+        let status = unsafe { AudioObjectAddPropertyListener(system, NonNull::from(&address), Some(listener), std::ptr::null_mut()) };
+        if let Err(error) = check("watch the microphones", status) {
+            log::warn!("{error:?}");
+        }
+    }
+}
+
 fn default_microphone() -> Result<AudioObjectID, CaptureError> {
     let id = property(kAudioObjectSystemObject as AudioObjectID, kAudioHardwarePropertyDefaultInputDevice, kAudioObjectPropertyScopeGlobal)?;
-    if id == kAudioObjectUnknown { Err(CaptureError::Failed("there is no microphone".into())) } else { Ok(id) }
+    if id == kAudioObjectUnknown { Err(CaptureError::Failed("no microphone is connected".into())) } else { Ok(id) }
+}
+
+fn devices() -> Vec<AudioObjectID> {
+    list(kAudioObjectSystemObject as AudioObjectID, kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal)
+}
+
+/// Whether sound comes in through this device, and people should see it. Aggregates that apps
+/// make for themselves (LangSweet's own is one) are not microphones.
+fn is_microphone(id: AudioObjectID) -> bool {
+    let inputs: Vec<AudioObjectID> = list(id, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput);
+    let hidden = property::<u32>(id, kAudioDevicePropertyIsHidden, kAudioObjectPropertyScopeGlobal).is_ok_and(|hidden| hidden != 0);
+    let made_by_app = text(id, kAudioDevicePropertyDeviceUID)
+        .is_none_or(|uid| uid.starts_with(TAP_UID) || uid.starts_with("CADefaultDeviceAggregate"));
+    !inputs.is_empty() && !hidden && !made_by_app
+}
+
+/// A property that is a text.
+fn text(object: AudioObjectID, selector: u32) -> Option<String> {
+    let text: *mut NSString = property(object, selector, kAudioObjectPropertyScopeGlobal).ok()?;
+    // A CFString, which is an NSString; whoever asks for it has to release it.
+    unsafe { Retained::from_raw(text) }.map(|text| text.to_string())
+}
+
+/// A property that is a list of objects; empty if it cannot be read.
+fn list(object: AudioObjectID, selector: u32, scope: u32) -> Vec<AudioObjectID> {
+    let address = AudioObjectPropertyAddress { mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain };
+    let mut size = 0;
+    if unsafe { AudioObjectGetPropertyDataSize(object, NonNull::from(&address), 0, null(), NonNull::from(&mut size)) } != 0 {
+        return Vec::new();
+    }
+    let mut ids = vec![kAudioObjectUnknown; size as usize / size_of::<AudioObjectID>()];
+    let Some(first) = NonNull::new(ids.as_mut_ptr()).filter(|_| !ids.is_empty()) else { return Vec::new() };
+    if unsafe { AudioObjectGetPropertyData(object, NonNull::from(&address), 0, null(), NonNull::from(&mut size), first.cast()) } != 0 {
+        return Vec::new();
+    }
+    // It may have become shorter since its size was asked.
+    ids.truncate(size as usize / size_of::<AudioObjectID>());
+    ids
 }
 
 /// A property that is a plain C value of type `T`: all zeros must be a value of it.

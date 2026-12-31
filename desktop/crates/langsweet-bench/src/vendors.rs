@@ -21,8 +21,8 @@ pub async fn stt(name: &str, language: &str, client: &Client, cache: &Path) -> R
         "reference" => return Ok(None),
         "tinyasr" => {
             let folder = cache.join("speech");
-            models::download(client, &folder, language).await.map_err(|e| e.to_string())?;
-            Arc::new(TinyAsr::load(&folder, language).map_err(|e| e.to_string())?)
+            models::download(client, &folder, &[language], |_, _| ()).await.map_err(|e| e.to_string())?;
+            Arc::new(TinyAsr::load(&folder, &[language]).map_err(|e| e.to_string())?)
         }
         _ => return Err(format!("unknown speech-to-text \"{name}\". Known: {STT}")),
     }))

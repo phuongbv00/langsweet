@@ -1,18 +1,23 @@
+import { convertFileSrc } from "@tauri-apps/api/core"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { writeText } from "@tauri-apps/plugin-clipboard-manager"
-import { AudioLines, Check, Copy, Download, FileText, RefreshCw, Trash2, TriangleAlert, X } from "lucide-react"
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
+import { AudioLines, Check, Copy, Download, FileText, Mic, Pause, Play, RefreshCw, Trash2, TriangleAlert, X } from "lucide-react"
+import { type ReactNode, type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react"
 
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { Logo } from "@/components/Logo"
 import { WindowFrame } from "@/components/WindowFrame"
-import { app, type LiveLine, type MinutesView, type Transcript, type TranscriptInfo, transcripts } from "@/lib/ipc"
+import { app, live, type LiveLine, type MinutesView, type Transcript, type TranscriptInfo, transcripts } from "@/lib/ipc"
+import { hasBothSources } from "@/lib/lines"
 import { renderMarkdown } from "@/lib/markdown"
 import { cn } from "@/lib/utils"
+import { NotesField } from "@/windows/live/NotesField"
 
-type Tab = "minutes" | "transcript"
+type Tab = "minutes" | "transcript" | "notes"
+
+const TABS: Record<Tab, string> = { minutes: "Recap", transcript: "Transcript", notes: "Notes" }
 
 const dateTime = (id: number) =>
   new Date(id).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
@@ -27,8 +32,15 @@ function clock(ms: number) {
 }
 
 /** The transcript as plain text, which is also fine Markdown. */
-const plain = (lines: LiveLine[]) =>
-  lines.map((l) => [`[${clock(l.startMs)}] ${l.source}`, l.translation].filter(Boolean).join("  \n")).join("\n\n")
+const plain = (lines: LiveLine[]) => {
+  const both = hasBothSources(lines)
+  return lines
+    .map((l) => {
+      const from = both && l.heardFrom === "microphone" ? "(mic) " : ""
+      return [`[${clock(l.startMs)}] ${from}${l.source}`, l.translation].filter(Boolean).join("  \n")
+    })
+    .join("\n\n")
+}
 
 /** Every saved talk: what was said, and its minutes once someone asks for them. */
 export function Transcripts() {
@@ -70,7 +82,7 @@ export function Transcripts() {
       <header data-tauri-drag-region className="flex h-12 shrink-0 items-center justify-between border-b pr-2.5 pl-5">
         <h1 data-tauri-drag-region className="flex items-center gap-2.5 text-[15px] font-semibold">
           <Logo className="pointer-events-none h-5.5" />
-          Transcripts
+          Records
         </h1>
         <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={() => getCurrentWindow().close()}>
           <X />
@@ -79,8 +91,8 @@ export function Transcripts() {
 
       {error && <Problem text={error} className="m-3 mb-0" />}
       {!current ? (
-        <Notice icon={<AudioLines />} title="No transcripts yet">
-          Every talk you translate live is kept here.
+        <Notice icon={<AudioLines />} title="No records yet">
+          Your live translation sessions appear here, each with its transcript, recording, notes and recap.
         </Notice>
       ) : (
         <div className="flex min-h-0 flex-1">
@@ -97,10 +109,10 @@ export function Transcripts() {
               >
                 <span className="line-clamp-2 text-sm wrap-anywhere">{item.title || "Untitled"}</span>
                 <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  {item.current && <span className="size-1.5 rounded-full bg-destructive" role="img" aria-label="Open in the popup" />}
+                  {item.current && <span className="size-1.5 rounded-full bg-destructive" role="img" aria-label="In progress" />}
                   <span className="truncate">{dateTime(item.id)}</span>
                   <span className="tabular-nums">{clock(item.durationMs)}</span>
-                  {item.hasMinutes && <FileText className="size-3 shrink-0" aria-label="Has minutes" />}
+                  {item.hasMinutes && <FileText className="size-3 shrink-0" aria-label="Has a recap" />}
                 </span>
               </button>
             ))}
@@ -131,6 +143,7 @@ function Detail({ info, onDelete }: { info: TranscriptInfo; onDelete: () => void
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<"copied" | "exported" | null>(null)
   const [confirming, setConfirming] = useState(false)
+  const player = useRef<PlayerHandle>(null)
 
   useEffect(() => {
     let gone = false
@@ -184,14 +197,16 @@ function Detail({ info, onDelete }: { info: TranscriptInfo; onDelete: () => void
   const usable = !!text && !(tab === "minutes" && busy)
 
   const copy = () => run(writeText(text).then(() => setDone("copied")))
-  const exportFile = () => {
+  const exportFile = async () => {
     if (!transcript) return
+    const notes = (await live.notes(info.id).catch(() => "")).trim()
     const d = new Date(info.id)
     const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
     const heading = `${dateTime(info.id)} · ${clock(info.durationMs)}`
     const parts = [
       `*${heading}*`,
       minutes && !busy ? minutes : `# ${info.title || "Transcript"}`,
+      ...(notes ? [`## Notes\n\n${notes}`] : []),
       `## Transcript\n\n${plain(transcript.lines)}`,
     ]
     run(transcripts.export(`${day} ${info.title}`, parts.join("\n\n") + "\n").then(() => setDone("exported")))
@@ -201,7 +216,7 @@ function Detail({ info, onDelete }: { info: TranscriptInfo; onDelete: () => void
     <main className="flex min-w-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-1 px-5 pt-3 pb-2">
         <div role="tablist" className="flex rounded-lg bg-muted p-0.5">
-          {(["minutes", "transcript"] as const).map((id) => (
+          {(Object.keys(TABS) as Tab[]).map((id) => (
             <button
               key={id}
               role="tab"
@@ -212,20 +227,22 @@ function Detail({ info, onDelete }: { info: TranscriptInfo; onDelete: () => void
                 tab === id ? "bg-background font-medium shadow-xs" : "text-muted-foreground hover:text-foreground",
               )}
             >
-              {id === "minutes" ? "Minutes" : "Transcript"}
+              {TABS[id]}
             </button>
           ))}
         </div>
         <div className="flex-1" />
-        <Button variant="ghost" size="sm" disabled={!usable} onClick={copy}>
-          {done === "copied" ? <Check /> : <Copy />}
-          {done === "copied" ? "Copied" : "Copy"}
-        </Button>
+        {tab !== "notes" && (
+          <Button variant="ghost" size="sm" disabled={!usable} onClick={copy}>
+            {done === "copied" ? <Check /> : <Copy />}
+            {done === "copied" ? "Copied" : "Copy"}
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="sm"
           disabled={!transcript || busy}
-          title="Save the minutes and the transcript as a Markdown file in Downloads"
+          title="Save the recap, notes and transcript to Downloads as a Markdown file"
           onClick={exportFile}
         >
           {done === "exported" ? <Check /> : <Download />}
@@ -236,22 +253,24 @@ function Detail({ info, onDelete }: { info: TranscriptInfo; onDelete: () => void
           size={confirming ? "sm" : "icon-sm"}
           className={cn(confirming && "text-destructive")}
           disabled={info.current}
-          title={info.current ? "Close the live popup before you delete this talk" : "Delete"}
+          title={info.current ? "Close the live window before deleting this session" : "Delete"}
           aria-label="Delete"
           onClick={() => (confirming ? onDelete() : setConfirming(true))}
         >
           <Trash2 />
-          {confirming && "Delete for good?"}
+          {confirming && "Delete permanently?"}
         </Button>
       </div>
 
       {error && <Problem text={error} className="mx-5 mb-2" />}
       {tab === "transcript" ? (
-        <TranscriptLines transcript={transcript} />
+        <TranscriptLines transcript={transcript} onTime={transcript?.audio ? (ms) => player.current?.play(ms) : undefined} />
+      ) : tab === "notes" ? (
+        <NotesField id={info.id} className="min-h-0 flex-1 px-5 pb-5 text-[15px] leading-relaxed" />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-5">
           {writing?.status === "error" && (
-            <Problem text={writing.error ?? "The minutes could not be written."} className="mb-3">
+            <Problem text={writing.error ?? "The recap could not be written."} className="mb-3">
               {writing.needsSettings && (
                 <Button size="xs" variant="secondary" onClick={() => app.openSettings("providers")}>
                   Open Settings
@@ -262,7 +281,7 @@ function Detail({ info, onDelete }: { info: TranscriptInfo; onDelete: () => void
           {minutes && <Markdown text={minutes} />}
           {busy ? (
             <div className="flex items-center gap-2 py-3 text-sm text-muted-foreground">
-              <Spinner /> Writing the minutes…
+              <Spinner /> Writing the recap…
               <Button size="xs" variant="ghost" onClick={cancel}>
                 Cancel
               </Button>
@@ -270,27 +289,100 @@ function Detail({ info, onDelete }: { info: TranscriptInfo; onDelete: () => void
           ) : minutes ? (
             <div className="mt-4 flex items-center gap-2 border-t pt-3 text-xs text-muted-foreground">
               <span className="flex-1">
-                {outdated ? "The talk went on after these minutes were written." : "Written by the model: check what matters."}
+                {outdated ? "The session continued after this recap was written." : "Written by AI. Verify important details."}
               </span>
               <Button size="xs" variant={outdated ? "secondary" : "ghost"} onClick={write}>
                 <RefreshCw /> Write again
               </Button>
             </div>
           ) : (
-            <Notice icon={<FileText />} title="No minutes yet">
-              <p>Summary, decisions, tasks and open questions. The transcript is sent to your AI service to write them.</p>
+            <Notice icon={<FileText />} title="No recap yet">
+              <p>A summary with decisions, tasks and open questions. The transcript and your notes are sent to your AI service to write it.</p>
               <Button className="mt-3" disabled={!transcript} onClick={write}>
-                Write minutes
+                Write recap
               </Button>
             </Notice>
           )}
         </div>
       )}
+      {transcript?.audio && <Player key={transcript.audio} ref={player} path={transcript.audio} durationMs={info.durationMs} />}
     </main>
   )
 }
 
-function TranscriptLines({ transcript }: { transcript: Transcript | null }) {
+type PlayerHandle = { play: (ms: number) => void }
+
+/** Plays the sound of a talk. */
+function Player({ path, durationMs, ref }: { path: string; durationMs: number; ref: Ref<PlayerHandle> }) {
+  const audio = useRef<HTMLAudioElement>(null)
+  const [playing, setPlaying] = useState(false)
+  const [at, setAt] = useState(0)
+  const [length, setLength] = useState(durationMs / 1000)
+  const [failed, setFailed] = useState(false)
+
+  const start = () => audio.current?.play().catch((e) => e.name !== "AbortError" && setFailed(true))
+  const seek = (seconds: number) => {
+    if (audio.current) audio.current.currentTime = seconds
+    setAt(seconds)
+  }
+  useImperativeHandle(ref, () => ({
+    play: (ms) => {
+      seek(ms / 1000)
+      start()
+    },
+  }))
+
+  return (
+    <div className="flex shrink-0 items-center gap-3 border-t px-5 py-2.5 text-xs text-muted-foreground tabular-nums">
+      <audio
+        ref={audio}
+        src={convertFileSrc(path)}
+        preload="metadata"
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onTimeUpdate={(e) => setAt(e.currentTarget.currentTime)}
+        onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setLength(e.currentTarget.duration)}
+        onError={() => setFailed(true)}
+      />
+      {failed ? (
+        "This recording cannot be played."
+      ) : (
+        <>
+          <Button
+            size="icon-sm"
+            variant="secondary"
+            aria-label={playing ? "Pause" : "Play the recording"}
+            onClick={() => (playing ? audio.current?.pause() : start())}
+          >
+            {playing ? <Pause className="fill-current" /> : <Play className="fill-current" />}
+          </Button>
+          {clock(at * 1000)}
+          <input
+            type="range"
+            aria-label="Position in the recording"
+            min={0}
+            max={length}
+            step={0.1}
+            value={Math.min(at, length)}
+            onChange={(e) => seek(Number(e.target.value))}
+            className="h-1 min-w-0 flex-1 accent-primary"
+          />
+          {clock(length * 1000)}
+        </>
+      )}
+    </div>
+  )
+}
+
+function TranscriptLines({
+  transcript,
+  onTime,
+}: {
+  transcript: Transcript | null
+  /** Plays the recording from there. */
+  onTime?: (ms: number) => void
+}) {
+  const both = !!transcript && hasBothSources(transcript.lines)
   return (
     <div className="selectable flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pb-5">
       {transcript?.lines.map((line) => (
@@ -298,18 +390,26 @@ function TranscriptLines({ transcript }: { transcript: Transcript | null }) {
           key={line.id}
           className="flex shrink-0 gap-3 [contain-intrinsic-size:auto_3rem] [content-visibility:auto]"
         >
-          <span className="w-12 shrink-0 pt-0.5 text-right text-xs text-muted-foreground tabular-nums">
+          <button
+            disabled={!onTime}
+            title={onTime && "Play from here"}
+            onClick={() => onTime?.(line.startMs)}
+            className="w-12 shrink-0 self-start pt-0.5 text-right text-xs text-muted-foreground tabular-nums enabled:hover:text-primary enabled:hover:underline"
+          >
             {clock(line.startMs)}
-          </span>
+          </button>
           <div className="min-w-0 flex-1 wrap-anywhere">
             <p
-              lang={transcript.sourceLanguage}
+              lang={line.language ?? transcript.sourceLanguage}
               className={cn(line.translation ? "text-[13px] text-muted-foreground" : "text-[15px]")}
             >
+              {both && line.heardFrom === "microphone" && (
+                <Mic role="img" aria-label="Microphone:" className="mr-1 inline size-3 align-baseline text-primary" />
+              )}
               {line.source}
             </p>
             {line.translation && (
-              <p lang={transcript.targetLanguage} className="text-[15px] leading-snug">
+              <p lang={transcript.targetLanguage} className="text-[15px] leading-snug font-medium">
                 {line.translation}
               </p>
             )}

@@ -236,7 +236,7 @@ async fn measure(
         },
     };
     let _ = commands.send(Command::Translate(translation));
-    let _ = commands.send(Command::Listen { id: 0, events: Box::pin(events), offset_ms: 0 });
+    let _ = commands.send(Command::Listen { id: 0, events: Box::pin(events), offset_ms: 0, from: None });
     drop(commands);
 
     let mut lines: BTreeMap<usize, (Line, Moments)> = BTreeMap::new();

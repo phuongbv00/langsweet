@@ -18,12 +18,13 @@ use langsweet_core::screenshot::color::{BlockColors, FreeSpace, Pixels, block_co
 use langsweet_core::screenshot::{Block, Rect, clean, font_size, layout, protocol, should_translate};
 use langsweet_core::translate::{self, Language, PromptStyle, TranslateEvent, TranslateJob, TranslationTarget};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
+use tauri::{AppHandle, Emitter, Manager};
 
 use super::{Feature, ShortcutSpec, TrayItem};
 use crate::app::jobs::Jobs;
 use crate::app::settings::{Settings, SettingsState};
 use crate::app::shortcuts::ShortcutStatus;
+use crate::app::windows::{self, DesktopPoint};
 use crate::app::{self, effective_target, target_label};
 use crate::features::selection::display_accelerator;
 
@@ -227,7 +228,7 @@ pub fn trigger(app: &AppHandle) {
         let result = tauri::async_runtime::spawn_blocking(capture::capture_region).await;
         app.state::<ScreenshotState>().capturing.store(false, Ordering::SeqCst);
         // The pointer ends where the drag ended: the region's bottom-right corner.
-        let cursor = app.cursor_position().ok().map(|p| PhysicalPosition::new(p.x as i32, p.y as i32));
+        let cursor = windows::cursor(&app);
         match result {
             Ok(Ok(Some(png))) => open_capture(&app, png, cursor),
             Ok(Ok(None)) => {} // cancelled
@@ -263,7 +264,7 @@ Privacy & Security → Screen & System Audio Recording, then quit and reopen Lan
 }
 
 /// Shows the screenshot right away, then runs OCR and starts the translation.
-fn open_capture(app: &AppHandle, png: Vec<u8>, cursor: Option<PhysicalPosition<i32>>) {
+fn open_capture(app: &AppHandle, png: Vec<u8>, cursor: Option<DesktopPoint>) {
     let state = app.state::<ScreenshotState>();
     app.state::<Jobs>().cancel(ID);
     let session_id = state.new_session();

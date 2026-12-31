@@ -95,12 +95,23 @@ impl Conversation {
     pub fn record(&mut self, lines: &[(usize, &str)], answer: &str) {
         // Only what follows the format, so that a slip is neither copied by the model nor
         // refused by LangSweet Free.
-        let answer = parse(answer);
+        let answer = parse(answer, |number| lines.iter().find(|(n, _)| *n == number).map_or("", |(_, text)| text));
         let answer: Vec<_> = answer.iter().filter(|(_, text)| !text.is_empty()).map(|(&number, text)| (number, text.as_str())).collect();
         if answer.is_empty() {
             return;
         }
-        self.turns.push((numbered(lines), numbered(&answer)));
+        self.add(numbered(lines), numbered(&answer));
+    }
+
+    /// Lines said in the target language: they were never sent, but belong to the talk.
+    pub fn record_kept(&mut self, lines: &[(usize, &str)]) {
+        for lines in lines.chunks(KEPT_LINES) {
+            self.add(numbered(lines), numbered(lines));
+        }
+    }
+
+    fn add(&mut self, lines: String, answer: String) {
+        self.turns.push((lines, answer));
         if self.tokens() > self.memory.too_long() {
             self.forget(self.turns.len().saturating_sub(KEPT_TURNS), None);
         }
@@ -137,9 +148,49 @@ impl Conversation {
     }
 }
 
-/// Lines and numbers in an answer, also while it is still arriving.
-pub fn parse(answer: &str) -> BTreeMap<usize, String> {
-    protocol::parse(answer).into_iter().map(|(index, text)| (index + 1, text)).collect()
+/// Lines and numbers in an answer, also while it is still arriving. `source` is what was said in
+/// a line.
+pub fn parse<'a>(answer: &str, source: impl Fn(usize) -> &'a str) -> BTreeMap<usize, String> {
+    let clean = |(index, text): (usize, String)| (index + 1, without_note(source(index + 1), &text).to_string());
+    protocol::parse(answer).into_iter().map(clean).collect()
+}
+
+/// How a remark of the model begins, in the languages it translates into and from.
+const NOTE: &[&str] = &[
+    "ghi chú", "chú thích", "translator's note", "note", "注記", "注釈", "備考", "注", "备注", "備註", "참고", "remarque", "hinweis",
+    "anmerkung", "nota", "примечание", "หมายเหตุ", "catatan",
+];
+
+/// Models are told to add nothing, but where a line was misheard some explain their guess after
+/// the translation ("… Ghi chú: …"). That was not said: cut it off, unless the speaker did say
+/// such a word.
+fn without_note<'a>(source: &str, text: &'a str) -> &'a str {
+    let source = source.to_lowercase();
+    if NOTE.iter().any(|word| source.contains(word)) {
+        return text;
+    }
+    // Only where a sentence begins, after the first one.
+    let mut begins = false;
+    for (at, c) in text.char_indices() {
+        let opens = matches!(c, '(' | '（' | '[' | '*');
+        if (begins || opens) && !c.is_whitespace() {
+            let rest = text[at..].trim_start_matches(['(', '（', '[', '*']);
+            let label = NOTE.iter().find_map(|word| after(rest, word));
+            // Followed by a colon, or still arriving.
+            if label.is_some_and(|rest| rest.is_empty() || rest.trim_start_matches([' ', '\u{a0}', '*']).starts_with([':', '：'])) {
+                let kept = text[..at].trim_end();
+                return if kept.is_empty() { text } else { kept };
+            }
+        }
+        begins = matches!(c, '.' | '!' | '?' | '…' | '。' | '！' | '？') || (begins && (c.is_whitespace() || matches!(c, '"' | '”' | '」' | ')' | '）')));
+    }
+    text
+}
+
+/// What follows `word` (in lower case) at the start of `text`, in any case.
+fn after<'a>(text: &'a str, word: &str) -> Option<&'a str> {
+    let end = text.char_indices().nth(word.chars().count()).map_or(text.len(), |(at, _)| at);
+    (text[..end].to_lowercase() == word).then(|| &text[end..])
 }
 
 fn numbered(lines: &[(usize, &str)]) -> String {
@@ -231,6 +282,33 @@ mod tests {
         let content = &request.messages[0].content;
         assert!(content.contains("[1] こんにちは") && !content.contains("Xin chào"));
         assert!(request.system.contains("into English"));
+    }
+
+    #[test]
+    fn remarks_of_the_model_are_cut_off() {
+        let ja = "芸人はデータベースの接続数の上限でした。";
+        for (answer, kept) in [
+            ("Nguyên nhân là giới hạn kết nối. Ghi chú: \"芸人\" có vẻ là lỗi nhận dạng.", "Nguyên nhân là giới hạn kết nối."),
+            ("Nguyên nhân là giới hạn kết nối.\nGhi chú: nghe nhầm.", "Nguyên nhân là giới hạn kết nối."),
+            ("The cause was the limit (Note: misheard).", "The cause was the limit"),
+            ("The cause was the limit. *Note*: misheard", "The cause was the limit."),
+            ("上限です。（注：聞き間違い）", "上限です。"),
+            ("C'était la limite. Remarque : mal entendu", "C'était la limite."),
+            // Still arriving.
+            ("Giới hạn kết nối. Ghi chú", "Giới hạn kết nối."),
+            // Part of what was said.
+            ("Xin ghi chú: hạn là thứ Sáu.", "Xin ghi chú: hạn là thứ Sáu."),
+            ("Ghi chú: hạn là thứ Sáu.", "Ghi chú: hạn là thứ Sáu."),
+            ("Xong. Note lại giúp tôi.", "Xong. Note lại giúp tôi."),
+            ("Đến 10:30. Notebook: hai cái.", "Đến 10:30. Notebook: hai cái."),
+        ] {
+            assert_eq!(parse(&format!("[7] {answer}"), |_| ja)[&7], kept, "{answer}");
+        }
+        assert_eq!(parse("[1] Done. Note: it is Friday.", |_| "終わり。Note、金曜日です。")[&1], "Done. Note: it is Friday.");
+
+        let mut talk = conversation();
+        talk.record(&[(1, ja)], "[1] Giới hạn. Ghi chú: nghe nhầm.");
+        assert_eq!(talk.request(&[(2, "x")]).messages[1], Message::assistant("[1] Giới hạn."));
     }
 
     #[test]

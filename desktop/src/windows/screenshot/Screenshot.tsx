@@ -19,7 +19,7 @@ import { app, type Language, type Rect, screenshot, type ScreenshotBlock, type S
 import { isMac } from "@/lib/theme"
 import { cn } from "@/lib/utils"
 
-import { erase, erasePadding, restore } from "./erase"
+import { erase, erasePadding, restore, textMask } from "./erase"
 
 const AUTO = "auto"
 /** Keep in sync with `TOOLBAR_HEIGHT` in src-tauri/src/features/screenshot/window.rs. */
@@ -179,7 +179,7 @@ export function Screenshot() {
         {hasBlocks && (
           <>
             <ToolbarButton
-              label={mode === "image" ? "Show as text" : "Show on the picture"}
+              label={mode === "image" ? "Show as text" : "Show on the image"}
               onClick={() => setMode(mode === "image" ? "text" : "image")}
             >
               {mode === "image" ? <List /> : <ImageIcon />}
@@ -351,12 +351,18 @@ function Picture({
     const context = canvasRef.current?.getContext("2d", { willReadFrequently: true })
     if (!state || !context) return
     const changed: Rect[] = []
+    let mask: Uint8Array | null = null
     view.blocks.forEach((block, i) => {
       const want = drawn(block)
       if (want === state.erased.has(i)) return
       for (const line of block.lines) {
         const rect = grow(line, erasePadding(block.lineHeight))
-        if (want) erase(state.source, state.target, rect)
+        mask ??= textMask(
+          state.source.width,
+          state.source.height,
+          view.blocks.flatMap((b) => b.lines.map((l) => grow(l, erasePadding(b.lineHeight)))),
+        )
+        if (want) erase(state.source, state.target, rect, mask)
         else restore(state.source, state.target, rect)
         changed.push(rect)
       }

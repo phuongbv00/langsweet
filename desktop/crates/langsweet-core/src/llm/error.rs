@@ -6,7 +6,7 @@ pub enum LlmError {
     MissingApiKey { provider: String },
 
     /// The server has no default model and none was picked.
-    #[error("No model picked. Pick one in Settings → AI Service.")]
+    #[error("No model selected. Choose one in Settings → AI Service.")]
     MissingModel,
 
     #[error("Invalid base URL: {0}")]

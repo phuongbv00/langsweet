@@ -44,7 +44,14 @@ export type Settings = {
   features: {
     selection: { hotkey: string; llm: LlmChoice }
     screenshot: { hotkey: string; llm: LlmChoice }
-    live: { hotkey: string; llm: LlmChoice } & LiveOptions
+    live: {
+      hotkey: string
+      llm: LlmChoice
+      /** What the user's talks are about, names, terms: for the translation. */
+      context: string
+      /** Keep the sound of a talk with its transcript. */
+      keepAudio: boolean
+    } & LiveOptions
   }
 }
 
@@ -245,16 +252,28 @@ export const screenshot = {
 
 // ---- feature: live ----
 
-export type LiveAudio = "system" | "microphone"
+export type LiveAudio = "system" | "microphone" | "both"
+
+/** A microphone that is connected. `id` stays the same when it is connected again. */
+/** `level` is from 0 (nothing heard) to 1. */
+export type LiveLevel = { source: "system" | "microphone"; level: number }
+
+export type LiveMicrophone = {
+  id: string
+  name: string
+  isDefault: boolean
+  /** Such as AirPods, whose name is whatever the user gave them. */
+  bluetooth: boolean
+}
 
 /** What the user chooses for a session; saved in `Settings.features.live`. */
 export type LiveOptions = {
   audio: LiveAudio
+  /** null, or one that is not connected = the system's default. */
+  microphone: string | null
   sourceLanguage: string
   /** null = the primary language in General. */
   targetLanguage: string | null
-  /** What the talk is about, names, terms. */
-  context: string
 }
 
 /** `preparing`: downloading or loading the speech model. */
@@ -279,6 +298,8 @@ export type LiveView = {
   needs: "settings" | "microphone" | "systemAudio" | null
   /** A translation problem; listening goes on. */
   notice: string | null
+  /** While the speech model is downloaded. */
+  downloadPercent: number | null
 }
 
 export type LiveLine = {
@@ -293,6 +314,10 @@ export type LiveLine = {
   status: "speaking" | "waiting" | "translating" | "done" | "kept" | "error"
   /** The translation was corrected after later speech made it clearer. */
   revised: boolean
+  /** What was spoken; null until it is known. */
+  language: string | null
+  /** null for a recording, and in talks saved by older versions. */
+  heardFrom: "system" | "microphone" | null
 }
 
 export type LiveState = { view: LiveView; lines: LiveLine[] }
@@ -335,19 +360,25 @@ export type Transcript = {
   /** `lines`: how many the transcript had then. */
   minutes: { text: string; lines: number } | null
   writing: MinutesView | null
+  /** The file with its sound; null while the talk goes on, or if it was not kept. */
+  audio: string | null
 }
 
 export const live = {
   state: () => invoke<LiveState>("live_state"),
   start: () => invoke<void>("live_start"),
   stop: () => invoke<void>("live_stop"),
-  /** Starts a new talk; the one before is kept as a transcript. */
-  startNew: () => invoke<void>("live_new"),
   /** Stops and hides the popup; the talk is kept as a transcript. */
   close: () => invoke<void>("live_close"),
   /** Saves to the settings; a running session goes on with them and keeps its lines. */
   configure: (options: LiveOptions) => invoke<void>("live_configure", { options }),
   support: () => invoke<LiveSupport>("live_support"),
+  /** The user's own notes about a talk. */
+  notes: (id: number) => invoke<string>("live_notes", { id }),
+  saveNotes: (id: number, text: string) => invoke<void>("live_notes_save", { id, text }),
+  /** macOS: an edge of the popup, e.g. "NorthWest", or all of it ("") was grabbed (`start`), or is dragged. */
+  drag: (edges: string, start: boolean) => invoke<void>("live_drag", { edges, start }),
+  microphones: () => invoke<LiveMicrophone[]>("live_microphones"),
   openPermissionSettings: (kind: "microphone" | "systemAudio") =>
     invoke<void>("live_open_permission_settings", { kind }),
   onView: (handler: (view: LiveView) => void): Promise<UnlistenFn> =>
@@ -355,6 +386,11 @@ export const live = {
   /** One whole line: it replaces the one with its id, or is new. Lines are ordered by id. */
   onLine: (handler: (line: LiveLine) => void): Promise<UnlistenFn> =>
     listen<LiveLine>("live://line", (e) => handler(e.payload)),
+  /** How loud a source is, about ten times a second while listening. */
+  onLevel: (handler: (level: LiveLevel) => void): Promise<UnlistenFn> =>
+    listen<LiveLevel>("live://level", (e) => handler(e.payload)),
+  /** A microphone was connected or disconnected. */
+  onMicrophones: (handler: () => void): Promise<UnlistenFn> => listen("live://microphones", () => handler()),
   /** Replaces everything. */
   onReset: (handler: (state: LiveState) => void): Promise<UnlistenFn> =>
     listen<LiveState>("live://reset", (e) => handler(e.payload)),

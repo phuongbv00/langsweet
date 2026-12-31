@@ -42,6 +42,10 @@ macro_rules! file {
 pub const VAD: ModelFile =
     file!("silero_vad.onnx", 1936861, "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13", 2204103);
 
+/// Tells which language is spoken (tinylid, Apache-2.0): only needed to choose among several.
+pub const LANGUAGE_ID: ModelFile =
+    file!("tinylid.bin", 3878012, "3c5a84e8ef21c8245f07a9fe1f3ea2c0bf1366b2a2db7ecc26668d491ecf8e79", 4443098);
+
 /// Apache-2.0, by the tinyasr authors; pinned, so a change upstream cannot reach users. tinyasr
 /// has models for more languages: add one here after trying it.
 pub const MODELS: &[SpeechModel] = &[
@@ -65,21 +69,38 @@ pub fn for_language(tag: &str) -> Option<&'static SpeechModel> {
     MODELS.iter().find(|model| model.languages.iter().any(|language| language.eq_ignore_ascii_case(base)))
 }
 
-/// Whether `folder` has all that `language` needs.
-pub fn ready(folder: &Path, language: &str) -> bool {
-    for_language(language).is_some_and(|model| present(folder, &VAD) && present(folder, &model.file))
+/// The files needed to recognize `languages`, each once.
+fn files(languages: &[&str]) -> Result<Vec<&'static ModelFile>, SttError> {
+    let mut files = vec![&VAD];
+    if languages.len() > 1 {
+        files.push(&LANGUAGE_ID);
+    }
+    for language in languages {
+        let model = for_language(language).ok_or_else(|| SttError::UnsupportedLanguage(language.to_string()))?;
+        if !files.iter().any(|file| file.name == model.file.name) {
+            files.push(&model.file);
+        }
+    }
+    Ok(files)
 }
 
-/// Downloads what `language` needs and `folder` does not have yet.
-pub async fn download(client: &Client, folder: &Path, language: &str) -> Result<(), SttError> {
-    let model = for_language(language).ok_or_else(|| SttError::UnsupportedLanguage(language.into()))?;
+/// Whether `folder` has all that `languages` need.
+pub fn ready(folder: &Path, languages: &[&str]) -> bool {
+    files(languages).is_ok_and(|files| files.iter().all(|file| present(folder, file)))
+}
+
+/// Downloads what `languages` need and `folder` does not have yet. `progress` is told the bytes
+/// received so far, and of how many.
+pub async fn download(client: &Client, folder: &Path, languages: &[&str], progress: impl Fn(u64, u64)) -> Result<(), SttError> {
+    let missing: Vec<_> = files(languages)?.into_iter().filter(|file| !present(folder, file)).collect();
     std::fs::create_dir_all(folder).map_err(|e| SttError::Unavailable(e.to_string()))?;
-    for file in [&VAD, &model.file] {
-        if !present(folder, file) {
-            fetch(client, file, file.url, folder)
-                .await
-                .map_err(|e| SttError::Unavailable(format!("could not download the speech model: {e}")))?;
-        }
+    let total = missing.iter().map(|file| file.download_size).sum();
+    let mut before = 0;
+    for file in missing {
+        fetch(client, file, file.url, folder, |received| progress(before + received, total))
+            .await
+            .map_err(|e| SttError::Unavailable(format!("could not download the speech model: {e}")))?;
+        before += file.download_size;
     }
     Ok(())
 }
@@ -88,9 +109,13 @@ fn present(folder: &Path, file: &ModelFile) -> bool {
     std::fs::metadata(folder.join(file.name)).is_ok_and(|m| m.len() == file.size)
 }
 
-async fn fetch(client: &Client, file: &ModelFile, url: &str, folder: &Path) -> Result<(), String> {
-    let response = client.get(url).send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
-    let packed = response.bytes().await.map_err(|e| e.to_string())?;
+async fn fetch(client: &Client, file: &ModelFile, url: &str, folder: &Path, progress: impl Fn(u64)) -> Result<(), String> {
+    let mut response = client.get(url).send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
+    let mut packed = Vec::with_capacity(file.download_size as usize);
+    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+        packed.extend_from_slice(&chunk);
+        progress(packed.len() as u64);
+    }
     let hash: String = Sha256::digest(&packed).iter().map(|byte| format!("{byte:02x}")).collect();
     if hash != file.sha256 {
         return Err(format!("{} is not the expected file", file.name));
@@ -122,6 +147,15 @@ mod tests {
         }
     }
 
+    #[test]
+    fn each_file_is_needed_once() {
+        let names = |languages: &[&str]| files(languages).unwrap().iter().map(|f| f.name).collect::<Vec<_>>();
+        assert_eq!(names(&["ja"]), ["silero_vad.onnx", "ja.tzf"]);
+        assert_eq!(names(&["ja", "vi"]), ["silero_vad.onnx", "tinylid.bin", "ja.tzf", "vi.tzf"]);
+        assert_eq!(names(&["en", "es"]), ["silero_vad.onnx", "tinylid.bin", "en-es-it-pt.tzf"]);
+        assert!(files(&["ja", "ko"]).is_err());
+    }
+
     #[tokio::test]
     async fn stores_only_the_expected_file() {
         let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
@@ -136,9 +170,11 @@ mod tests {
         let file = |sha256: String| ModelFile { name: "m.tzf", url: "", download_size: 0, sha256: sha256.leak(), size: 5 };
         let (good, bad) = (file(sha256), file("00".into()));
         let client = Client::new();
-        assert!(fetch(&client, &bad, &server.uri(), &folder).await.unwrap_err().contains("not the expected file"));
+        assert!(fetch(&client, &bad, &server.uri(), &folder, |_| ()).await.unwrap_err().contains("not the expected file"));
         assert!(!present(&folder, &bad));
-        fetch(&client, &good, &server.uri(), &folder).await.unwrap();
+        let received = std::cell::Cell::new(0);
+        fetch(&client, &good, &server.uri(), &folder, |bytes| received.set(bytes)).await.unwrap();
+        assert_eq!(received.get(), packed.len() as u64);
         assert!(present(&folder, &good));
         assert_eq!(std::fs::read(folder.join("m.tzf")).unwrap(), b"model");
         std::fs::remove_dir_all(&folder).unwrap();

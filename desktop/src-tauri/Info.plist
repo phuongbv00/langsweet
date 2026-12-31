@@ -3,8 +3,8 @@
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>LangSweet listens to the microphone while you translate live speech from it. The sound stays on this Mac.</string>
+	<string>LangSweet listens to the microphone during live translation. Audio stays on this Mac.</string>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>LangSweet listens to what this Mac plays while you translate live speech from it. The sound stays on this Mac.</string>
+	<string>LangSweet listens to computer audio during live translation. Audio stays on this Mac.</string>
 </dict>
 </plist>
