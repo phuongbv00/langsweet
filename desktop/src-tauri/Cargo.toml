@@ -3,7 +3,7 @@ name = "langsweet"
 version = "0.1.14"
 description = "Select text anywhere, press a shortcut, read the translation"
 authors = ["LangSweet"]
-license = "MIT"
+license = "AGPL-3.0-only"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

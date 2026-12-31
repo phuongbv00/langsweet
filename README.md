@@ -128,4 +128,8 @@ A feature contributes its own shortcuts, tray items, CLI flags, settings section
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+LangSweet is open source under the **GNU Affero General Public License v3.0** ([AGPL-3.0-only](LICENSE)), Copyright (C) 2026 phuongbv00. You may use, change and share it, also commercially; if you distribute a changed version, or let people use one over a network, you must offer them its source code under the same license.
+
+- Version 0.1.13 and earlier were released under the MIT license, which still applies to those versions.
+- Third-party code, data and models keep their own licenses.
+- The license does not cover the LangSweet name and logo: publish a changed version under another name and icon.
