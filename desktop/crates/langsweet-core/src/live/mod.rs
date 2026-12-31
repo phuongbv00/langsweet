@@ -31,6 +31,10 @@ const BATCH: usize = 20;
 /// Waits before a failed translation is tried again; the last one is repeated.
 const RETRY: [Duration; 4] = [Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(15), Duration::from_secs(30)];
 
+/// An answer that is silent for this long is given up and asked for again. The HTTP client waits
+/// longer, but here everything said meanwhile would wait too.
+const SILENCE: Duration = Duration::from_secs(30);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LineStatus {
@@ -112,6 +116,7 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: impl FnMut(U
         if !open && talk.speech.is_empty() && talk.answer.is_none() && (talk.waiting.is_empty() || talk.translation.is_none()) {
             return;
         }
+        let silent_at = talk.answer.as_ref().map(|answer| answer.heard_at + SILENCE);
         tokio::select! {
             command = commands.recv(), if open => match command {
                 Some(command) => talk.command(command),
@@ -125,6 +130,9 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: impl FnMut(U
             }
             chunk = next(talk.answer.as_mut().map(|a| &mut a.stream)) => talk.answered(chunk),
             chunk = next(talk.notes.as_mut().map(|n| &mut n.stream)) => talk.noted(chunk),
+            () = until(silent_at) => {
+                talk.failed(LlmError::Network("the model does not answer".into()));
+            }
             () = until(talk.retry_at) => talk.retry_at = None,
         }
     }
@@ -157,6 +165,8 @@ struct Answer {
     text: String,
     /// The lines it translates.
     lines: Vec<usize>,
+    /// When it was asked for, or last went on.
+    heard_at: Instant,
 }
 
 struct Notes {
@@ -251,7 +261,9 @@ impl<F: FnMut(Update) + Send> Talk<F> {
     fn line_of(&mut self, session: u64, item: ItemId, offset_ms: u64) -> usize {
         *self.items.entry((session, item)).or_insert_with(|| {
             let id = self.lines.len() + 1;
-            self.lines.push(Line { id, start_ms: offset_ms, ..Line::default() });
+            // Until the recognizer tells: not before the line above it.
+            let start_ms = self.lines.last().map_or(0, |line| line.start_ms).max(offset_ms);
+            self.lines.push(Line { id, start_ms, ..Line::default() });
             id
         })
     }
@@ -324,7 +336,7 @@ impl<F: FnMut(Update) + Send> Talk<F> {
             Translating::To { provider, conversation } => {
                 let lines: Vec<_> = ids.iter().map(|&id| (id, self.lines[id - 1].source.as_str())).collect();
                 let stream = provider.stream(conversation.request(&lines));
-                self.answer = Some(Answer { stream, text: String::new(), lines: ids.clone() });
+                self.answer = Some(Answer { stream, text: String::new(), lines: ids.clone(), heard_at: Instant::now() });
                 self.set_status(&ids, LineStatus::Translating);
             }
         }
@@ -335,6 +347,7 @@ impl<F: FnMut(Update) + Send> Talk<F> {
             Some(Ok(chunk)) => {
                 let Some(answer) = &mut self.answer else { return };
                 answer.text.push_str(&chunk);
+                answer.heard_at = Instant::now();
                 let translations = parse(&answer.text);
                 let changed: Vec<usize> = answer.lines.iter().copied().filter(|id| {
                     let line = &mut self.lines[id - 1];
@@ -577,6 +590,42 @@ mod tests {
         let notices: Vec<_> = updates.iter().filter_map(|u| if let Update::Notice(n) = u { Some(n.is_some()) } else { None }).collect();
         assert_eq!(notices, [false, true, false]);
         assert_eq!(model.requests.lock().unwrap()[1].messages.len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_silent_model_is_asked_again() {
+        struct Silent(Arc<Model>, std::sync::atomic::AtomicBool);
+        impl ChatProvider for Silent {
+            fn display_name(&self) -> String {
+                "Silent".into()
+            }
+            fn stream(&self, request: ChatRequest) -> TextStream {
+                if self.1.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    return self.0.stream(request);
+                }
+                Box::pin(stream::pending())
+            }
+        }
+        let model = model(vec![vec![Ok("[1] a\n[2] b")]]);
+        let provider = Arc::new(Silent(model.clone(), Default::default()));
+        let command = Command::Translate(Translation::To {
+            provider,
+            target: Language::vietnamese(),
+            brief: String::new(),
+            memory: Memory::Session,
+        });
+        let events = speech(vec![(0, said(1, "A").into()), (5, said(2, "B").into())]);
+        let (lines, _) = play(vec![command, listen(events)]).await;
+        assert_eq!(texts(&lines), [("a", LineStatus::Done), ("b", LineStatus::Done)]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_untimed_line_is_not_before_the_one_above() {
+        let tentative = SttEvent::Transcript { item: 2, stable: vec![], tentative: "では".into() };
+        let mut events = Vec::from(said(1, "A"));
+        events.push(Ok(tentative));
+        let (lines, _) = play(vec![Command::Translate(Translation::Keep), listen(speech(vec![(0, events)]))]).await;
+        assert_eq!((lines[0].start_ms, lines[1].start_ms), (1100, 1100));
     }
 
     #[tokio::test(start_paused = true)]
