@@ -23,6 +23,12 @@ pub trait TokenStore: Send + Sync {
 pub struct FreeQuota {
     /// 0–1.
     pub remaining: f64,
+    /// The same for live translation, which is counted apart. `None`: the server does not say.
+    #[serde(default)]
+    pub live: Option<f64>,
+    /// How many times minutes can still be written.
+    #[serde(default)]
+    pub minutes: Option<u32>,
     /// Seconds until it is full again.
     pub resets_in: u64,
 }
@@ -204,13 +210,13 @@ mod tests {
             .await;
         Mock::given(path("/v1/quota"))
             .and(header("authorization", "Bearer t"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"remaining":0.25,"resetsIn":17000}"#))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"remaining":0.25,"live":0.5,"minutes":5,"resetsIn":17000}"#))
             .mount(&server)
             .await;
         let (free, _) = provider(&server, "t");
         let error = complete(&free, ping()).await.unwrap_err();
         assert_eq!(error, LlmError::FreeLimit { resets_in: 17000 });
         assert!(error.needs_settings());
-        assert_eq!(free.quota().await, Ok(Some(FreeQuota { remaining: 0.25, resets_in: 17000 })));
+        assert_eq!(free.quota().await, Ok(Some(FreeQuota { remaining: 0.25, live: Some(0.5), minutes: Some(5), resets_in: 17000 })));
     }
 }

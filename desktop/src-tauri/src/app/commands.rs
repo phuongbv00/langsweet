@@ -64,7 +64,7 @@ pub fn app_update_settings(app: AppHandle, settings: Settings) -> Result<Setting
     save(&app, settings)
 }
 
-fn save(app: &AppHandle, settings: Settings) -> Result<Settings, String> {
+pub(crate) fn save(app: &AppHandle, settings: Settings) -> Result<Settings, String> {
     let previous = settings::update(app, settings.clone())?;
     let accelerators = |s: &Settings| -> Vec<(&'static str, String)> {
         features::all().iter().flat_map(|f| f.shortcuts(s)).map(|spec| (spec.id, spec.accelerator)).collect()

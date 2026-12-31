@@ -1,0 +1,148 @@
+import { ArrowDown } from "lucide-react"
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react"
+
+import { Button } from "@/components/ui/button"
+import type { LiveLine } from "@/lib/ipc"
+import { cn } from "@/lib/utils"
+
+/** Closer than this to the end (px) counts as reading the newest line. */
+const END = 24
+
+/** The transcript. It follows the newest line until the user scrolls up. */
+export const Lines = memo(function Lines({
+  lines,
+  sourceLanguage,
+  targetLanguage,
+}: {
+  lines: LiveLine[]
+  sourceLanguage: string
+  targetLanguage: string
+}) {
+  const scroller = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  const lastTop = useRef(0)
+  const followingRef = useRef(true)
+  const [following, setFollowing] = useState(true)
+
+  const follow = (value: boolean) => {
+    followingRef.current = value
+    setFollowing(value)
+  }
+
+  const toEnd = () => {
+    const el = scroller.current
+    if (el) el.scrollTop = el.scrollHeight
+  }
+
+  // New text, a longer translation or another window size: stay at the end.
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(() => followingRef.current && toEnd())
+    observer.observe(scroller.current!)
+    observer.observe(content.current!)
+    return () => observer.disconnect()
+  }, [])
+
+  // Only moving up is the user leaving the end; growing text also puts it out of reach.
+  const onScroll = () => {
+    const el = scroller.current!
+    const up = el.scrollTop < lastTop.current
+    lastTop.current = el.scrollTop
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < END) follow(true)
+    else if (up) follow(false)
+  }
+
+  return (
+    <div className="relative min-h-0 flex-1">
+      <div ref={scroller} onScroll={onScroll} className="h-full overflow-y-auto">
+        <div ref={content} className="px-5 pt-1 pb-3">
+          {lines.map((line) => (
+            <Line key={line.id} line={line} sourceLanguage={sourceLanguage} targetLanguage={targetLanguage} />
+          ))}
+        </div>
+      </div>
+      {!following && (
+        <Button
+          variant="outline"
+          size="xs"
+          className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full shadow-md active:not-aria-[haspopup]:translate-y-0 dark:bg-popover dark:hover:bg-muted"
+          onClick={() => {
+            follow(true)
+            toEnd()
+          }}
+        >
+          <ArrowDown /> Latest
+        </Button>
+      )}
+    </div>
+  )
+})
+
+const MAIN = "text-[15px] leading-relaxed"
+
+const Line = memo(function Line({
+  line,
+  sourceLanguage,
+  targetLanguage,
+}: {
+  line: LiveLine
+  sourceLanguage: string
+  targetLanguage: string
+}) {
+  const { source, tentative, translation, status, revised } = line
+  const kept = status === "kept"
+
+  return (
+    // `lang` picks the right glyphs: Chinese and Japanese share code points.
+    <div className="selectable py-1.5 wrap-anywhere [contain-intrinsic-size:auto_4rem] [content-visibility:auto]">
+      <p lang={sourceLanguage} dir="auto" className={kept ? MAIN : "text-xs leading-normal text-muted-foreground"}>
+        {source}
+        {tentative && <span className="italic opacity-60">{tentative}</span>}
+      </p>
+      {translation ? (
+        <Translation text={translation} revised={revised} language={targetLanguage} />
+      ) : status === "error" ? (
+        <p className={MAIN}>
+          <span className="text-xs text-muted-foreground/70">Not translated</span>
+        </p>
+      ) : kept ? null : (
+        // Holds the place of the translation. It moves only while one is being made: a line
+        // can wait for long.
+        <p
+          aria-hidden
+          className={cn(
+            MAIN,
+            "text-muted-foreground/50 select-none",
+            status === "translating" && "motion-safe:animate-pulse",
+          )}
+        >
+          …
+        </p>
+      )}
+    </div>
+  )
+})
+
+function Translation({ text, revised, language }: { text: string; revised: boolean; language: string }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const shown = useRef(text)
+
+  // A corrected translation lights up briefly, so the change is noticed.
+  useEffect(() => {
+    if (shown.current === text) return
+    shown.current = text
+    if (!revised || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    const highlight = ref.current?.animate(
+      [{ backgroundColor: "rgb(245 158 11 / 0.3)" }, { backgroundColor: "rgb(245 158 11 / 0)" }],
+      { duration: 1600, easing: "ease-out" },
+    )
+    return () => highlight?.cancel()
+  }, [text, revised])
+
+  return (
+    <p lang={language} dir="auto" className={MAIN}>
+      <span ref={ref} className="rounded-sm box-decoration-clone">
+        {text}
+      </span>
+    </p>
+  )
+}

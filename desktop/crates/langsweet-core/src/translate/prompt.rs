@@ -76,9 +76,60 @@ pub fn user_message(text: &str, target: &TranslationTarget, wrong_language: Opti
     template.replacen("{text}", text, 1)
 }
 
+/// The system prompt of a whole live session ([`crate::live`]). It holds nothing of the talk
+/// itself, so that LangSweet Free can recognize it and providers can cache it.
+pub fn live_session(target: &Language) -> String {
+    let direction = template!("direction-fixed.txt").replace("{language}", &target.prompt_name);
+    template!("live-session.txt").replace("{direction}", &direction)
+}
+
+/// What stands before the lines or the transcript in the first user message: the user's note on
+/// the talk and what was said `earlier`. Empty, or with the empty line that follows it.
+pub fn live_background(brief: &str, earlier: &str) -> String {
+    /// A longer note would crowd out the talk itself.
+    const LONGEST_BRIEF: usize = 2000;
+    let brief: String = brief.trim().chars().take(LONGEST_BRIEF).collect();
+    let parts: Vec<String> =
+        [(template!("live-brief.txt"), "{brief}", brief.trim()), (template!("live-earlier.txt"), "{earlier}", earlier.trim())]
+            .into_iter()
+            .filter(|(_, _, text)| !text.is_empty())
+            .map(|(template, placeholder, text)| template.replacen(placeholder, text, 1))
+            .collect();
+    if parts.is_empty() {
+        return String::new();
+    }
+    template!("live-background.txt").replacen("{background}", &parts.join("\n\n"), 1) + "\n\n"
+}
+
+/// The system prompt that turns the earlier part of a live session into notes.
+pub fn live_summary(target: &Language) -> String {
+    template!("live-summary.txt").replace("{language}", &target.prompt_name)
+}
+
+/// The system prompt that writes the minutes of a talk from its transcript.
+pub fn live_minutes(language: &Language) -> String {
+    template!("live-minutes.txt").replace("{language}", &language.prompt_name)
+}
+
+/// The same for one part of a long talk: notes for the minutes.
+pub fn live_minutes_part(language: &Language) -> String {
+    template!("live-minutes-part.txt").replace("{language}", &language.prompt_name)
+}
+
 /// The system prompt and user message that test a provider.
 pub fn connection_test() -> (&'static str, &'static str) {
     (template!("connection-test.txt"), "ping")
+}
+
+/// Compares a file in `prompts/` that is written from the code with what it should be now.
+#[cfg(test)]
+pub(crate) fn check_file(file: &str, expected: serde_json::Value) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../prompts").join(file);
+    if std::env::var_os("UPDATE_PROMPT_EXAMPLES").is_some() {
+        std::fs::write(&path, serde_json::to_string_pretty(&expected).unwrap() + "\n").unwrap();
+    }
+    let current: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert!(current == expected, "prompts/{file} is out of date, see prompts/README.md");
 }
 
 #[cfg(test)]
@@ -164,7 +215,7 @@ mod tests {
         let (system, user) = connection_test();
         examples.push((system.into(), user.into()));
         let examples: Vec<_> = examples.iter().map(|(system, user)| serde_json::json!({ "system": system, "user": user })).collect();
-        check("v1/examples.json", serde_json::Value::from(examples));
+        check_file("v1/examples.json", serde_json::Value::from(examples));
     }
 
     /// The names a prompt can hold: every language offered, and every other one that can be
@@ -175,15 +226,6 @@ mod tests {
         let mut detected = crate::translate::language::detectable();
         detected.retain(|name| !offered.contains(name));
         detected.sort();
-        check("languages.json", serde_json::json!({ "offered": offered, "detected": detected }));
-    }
-
-    fn check(file: &str, expected: serde_json::Value) {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../prompts").join(file);
-        if std::env::var_os("UPDATE_PROMPT_EXAMPLES").is_some() {
-            std::fs::write(&path, serde_json::to_string_pretty(&expected).unwrap() + "\n").unwrap();
-        }
-        let current: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert!(current == expected, "prompts/{file} is out of date, see prompts/README.md");
+        check_file("languages.json", serde_json::json!({ "offered": offered, "detected": detected }));
     }
 }

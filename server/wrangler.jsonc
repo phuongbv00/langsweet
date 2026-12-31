@@ -26,12 +26,23 @@
     // budget is computed from them.
     "PRICE_INPUT": 0.1,
     "PRICE_OUTPUT": 0.5,
+    "PRICE_CACHE_READ": 0.01,
+    "PRICE_CACHE_WRITE": 0.125,
     // Per UTC day.
     "DEVICE_TOKENS": 30000,
     "IP_TOKENS": 150000,
     "IP_NEW_DEVICES": 10,
     "BUDGET_USD": 1,
-    // Per request.
+    // Live translation, per UTC day and in USD: 0.03 is about half an hour of steady speech. The
+    // budget also covers the minutes. On Cloudflare's free plan keep it at about 0.5: each request
+    // writes some 10 of the 100,000 rows a day, which the other translations need too.
+    "LIVE_DEVICE_USD": 0.03,
+    "LIVE_IP_USD": 0.15,
+    "LIVE_BUDGET_USD": 0.5,
+    // Requests for minutes. A talk of more than about an hour takes several.
+    "DEVICE_MINUTES": 5,
+    "IP_MINUTES": 25,
+    // Per translation. A live talk has its own limits (TALK_LIMITS in src/index.ts).
     "MAX_INPUT_CHARS": 16000,
     "MAX_OUTPUT_TOKENS": 4096
   }

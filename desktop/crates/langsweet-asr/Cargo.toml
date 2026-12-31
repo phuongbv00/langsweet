@@ -1,0 +1,16 @@
+[package]
+name = "langsweet-asr"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+flate2 = "1.1"
+futures-util = "0.3.34"
+langsweet-core = { version = "0.1.0", path = "../langsweet-core" }
+sha2 = "0.11"
+tinyasr = { path = "../../vendor/tinyasr" }
+tokio = { version = "1.54.2", features = ["rt", "macros", "sync"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "time"] }
+wiremock = "0.6.5"

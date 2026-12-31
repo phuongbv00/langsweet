@@ -1,0 +1,16 @@
+{
+  "language": "ja",
+  "target": "vi",
+  "about": "One incident followed over many short lines: who did what is never said twice, and sentences are cut in the middle.",
+  "brief": "",
+  "lines": [
+    { "text": "昨日の夜、本番環境でエラーが出ました。", "translation": "Tối qua đã xảy ra lỗi trên môi trường production.", "terms": ["production|môi trường chính thức|môi trường thật|môi trường thực tế|môi trường vận hành"] },
+    { "text": "原因は何でしたか。", "translation": "Nguyên nhân là gì?", "terms": ["nguyên nhân"], "voice": "Eddy (Japanese (Japan))" },
+    { "text": "データベースの接続が切れていました。", "translation": "Kết nối cơ sở dữ liệu bị ngắt.", "terms": ["cơ sở dữ liệu|database", "kết nối"] },
+    { "text": "田中さんがすぐに気づいて、", "translation": "Anh/chị Tanaka nhận ra ngay và", "terms": ["tanaka"] },
+    { "text": "三十分後に直してくれました。", "translation": "đã sửa giúp sau 30 phút.", "terms": ["30|ba mươi"] },
+    { "text": "お客様には連絡しましたか。", "translation": "Đã liên lạc với khách hàng chưa?", "terms": ["khách"], "voice": "Eddy (Japanese (Japan))" },
+    { "text": "まだです。今日の午後に報告書を送る予定です。", "translation": "Chưa. Chúng tôi dự định gửi báo cáo vào chiều nay.", "terms": ["báo cáo", "chiều"] },
+    { "text": "送る前に、一度見せてください。", "translation": "Trước khi gửi, hãy cho tôi xem (báo cáo) một lần.", "terms": ["trước khi gửi"], "voice": "Eddy (Japanese (Japan))" }
+  ]
+}

@@ -2,11 +2,12 @@
 //! state, shortcuts, tray items, CLI flags, commands (prefixed with its id) and events
 //! (`<id>://…`). The shell only iterates over [`all`].
 //!
-//! Adding a feature (e.g. live meeting translation) = a new module here implementing
+//! Adding a feature = a new module here implementing
 //! [`Feature`], a settings section in `app::settings::FeatureSettings` (with its own
 //! `LlmChoice`s, listed in `FeatureSettings::llm_choices`), its commands in
 //! `lib.rs`, and its windows in the frontend. Existing features stay untouched.
 
+pub mod live;
 pub mod screenshot;
 pub mod selection;
 
@@ -63,10 +64,13 @@ pub trait Feature: Send + Sync {
     /// must not cancel a selection translation in flight. Shortcuts are re-registered by the
     /// shell when any accelerator changes.
     fn on_settings_changed(&self, _app: &AppHandle, _previous: &Settings, _current: &Settings) {}
+
+    /// LangSweet is about to quit or restart: the last chance to save something.
+    fn on_exit(&self, _app: &AppHandle) {}
 }
 
 pub fn all() -> &'static [Arc<dyn Feature>] {
     static FEATURES: std::sync::LazyLock<Vec<Arc<dyn Feature>>> =
-        std::sync::LazyLock::new(|| vec![Arc::new(selection::SelectionFeature), Arc::new(screenshot::ScreenshotFeature)]);
+        std::sync::LazyLock::new(|| vec![Arc::new(selection::SelectionFeature), Arc::new(screenshot::ScreenshotFeature), Arc::new(live::LiveFeature)]);
     &FEATURES
 }

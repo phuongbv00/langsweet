@@ -44,6 +44,7 @@ export type Settings = {
   features: {
     selection: { hotkey: string; llm: LlmChoice }
     screenshot: { hotkey: string; llm: LlmChoice }
+    live: { hotkey: string; llm: LlmChoice } & LiveOptions
   }
 }
 
@@ -59,6 +60,10 @@ export type Catalog = {
 export type FreeQuota = {
   /** 0–1. */
   remaining: number
+  /** The same for live translation, which is counted apart; null when the server does not say. */
+  live: number | null
+  /** How many times minutes can still be written today. */
+  minutes: number | null
   /** Seconds until it is full again. */
   resetsIn: number
 }
@@ -236,4 +241,142 @@ export const screenshot = {
   openPermissionSettings: () => invoke<void>("screenshot_open_permission_settings"),
   onView: (handler: (view: ScreenshotView) => void): Promise<UnlistenFn> =>
     listen<ScreenshotView>("screenshot://view", (e) => handler(e.payload)),
+}
+
+// ---- feature: live ----
+
+export type LiveAudio = "system" | "microphone"
+
+/** What the user chooses for a session; saved in `Settings.features.live`. */
+export type LiveOptions = {
+  audio: LiveAudio
+  sourceLanguage: string
+  /** null = the primary language in General. */
+  targetLanguage: string | null
+  /** What the talk is about, names, terms. */
+  context: string
+}
+
+/** `preparing`: downloading or loading the speech model. */
+export type LiveStatus = "idle" | "preparing" | "listening" | "stopped" | "error"
+
+export type LiveView = {
+  sessionId: number
+  /** Where this talk is kept, once it has started. */
+  transcriptId: number | null
+  status: LiveStatus
+  audio: LiveAudio
+  sourceLanguage: string
+  targetLanguage: string
+  providerName: string
+  /** Time listened before `runningSince`. */
+  elapsedMs: number
+  /** Epoch ms, while listening. */
+  runningSince: number | null
+  /** Why listening stopped. */
+  error: string | null
+  /** What the user must open to fix `error` or `notice`. */
+  needs: "settings" | "microphone" | "systemAudio" | null
+  /** A translation problem; listening goes on. */
+  notice: string | null
+}
+
+export type LiveLine = {
+  id: number
+  startMs: number
+  /** Final text. Empty together with `tentative`: only noise, not shown. */
+  source: string
+  /** Follows `source` and may still change. */
+  tentative: string
+  translation: string | null
+  /** `waiting` can last while there is a `notice`; `kept`: already in the target language, so there is no translation. */
+  status: "speaking" | "waiting" | "translating" | "done" | "kept" | "error"
+  /** The translation was corrected after later speech made it clearer. */
+  revised: boolean
+}
+
+export type LiveState = { view: LiveView; lines: LiveLine[] }
+
+export type LiveSupport = {
+  supported: boolean
+  systemAudio: boolean
+  /** Spoken languages, ids as in `Catalog.languages`. */
+  languages: string[]
+}
+
+/** A saved talk, in the list. `id` is when it began (epoch ms). */
+export type TranscriptInfo = {
+  id: number
+  /** From the minutes, else how the talk begins. */
+  title: string
+  durationMs: number
+  hasMinutes: boolean
+  /** Still in the popup: it may go on, and cannot be deleted. */
+  current: boolean
+}
+
+/** Minutes that are being written, or just were. */
+export type MinutesView = {
+  transcriptId: number
+  status: "writing" | "done" | "error"
+  /** Markdown. */
+  text: string
+  error: string | null
+  needsSettings: boolean
+}
+
+export type Transcript = {
+  id: number
+  sourceLanguage: string
+  targetLanguage: string
+  context: string
+  durationMs: number
+  lines: LiveLine[]
+  /** `lines`: how many the transcript had then. */
+  minutes: { text: string; lines: number } | null
+  writing: MinutesView | null
+}
+
+export const live = {
+  state: () => invoke<LiveState>("live_state"),
+  start: () => invoke<void>("live_start"),
+  stop: () => invoke<void>("live_stop"),
+  /** Starts a new talk; the one before is kept as a transcript. */
+  startNew: () => invoke<void>("live_new"),
+  /** Stops and hides the popup; the talk is kept as a transcript. */
+  close: () => invoke<void>("live_close"),
+  /** Saves to the settings; a running session goes on with them and keeps its lines. */
+  configure: (options: LiveOptions) => invoke<void>("live_configure", { options }),
+  support: () => invoke<LiveSupport>("live_support"),
+  openPermissionSettings: (kind: "microphone" | "systemAudio") =>
+    invoke<void>("live_open_permission_settings", { kind }),
+  onView: (handler: (view: LiveView) => void): Promise<UnlistenFn> =>
+    listen<LiveView>("live://view", (e) => handler(e.payload)),
+  /** One whole line: it replaces the one with its id, or is new. Lines are ordered by id. */
+  onLine: (handler: (line: LiveLine) => void): Promise<UnlistenFn> =>
+    listen<LiveLine>("live://line", (e) => handler(e.payload)),
+  /** Replaces everything. */
+  onReset: (handler: (state: LiveState) => void): Promise<UnlistenFn> =>
+    listen<LiveState>("live://reset", (e) => handler(e.payload)),
+}
+
+/** Saved talks and their minutes (features/live/transcripts.rs). */
+export const transcripts = {
+  /** Newest first. */
+  list: () => invoke<TranscriptInfo[]>("live_transcripts"),
+  get: (id: number) => invoke<Transcript>("live_transcript", { id }),
+  /** For good, with its minutes. */
+  remove: (id: number) => invoke<void>("live_transcript_delete", { id }),
+  /** Saves a Markdown file in Downloads and shows it there. */
+  export: (name: string, text: string) => invoke<void>("live_transcript_export", { name, text }),
+  /** Sends the transcript to the model; the minutes arrive through `onMinutes` and are saved. */
+  writeMinutes: (id: number) => invoke<void>("live_minutes_write", { id }),
+  cancelMinutes: () => invoke<void>("live_minutes_cancel"),
+  /** Opens the window, at `id` if given. */
+  open: (id?: number) => invoke<void>("live_open_transcripts", { id: id ?? null }),
+  onChanged: (handler: () => void): Promise<UnlistenFn> => listen("live://transcripts", () => handler()),
+  onMinutes: (handler: (view: MinutesView) => void): Promise<UnlistenFn> =>
+    listen<MinutesView>("live://minutes", (e) => handler(e.payload)),
+  onSelect: (handler: (id: number) => void): Promise<UnlistenFn> =>
+    listen<number>("live://select", (e) => handler(e.payload)),
 }

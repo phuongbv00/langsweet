@@ -18,9 +18,11 @@ export default defineConfig(() => ({
   build: {
     rollupOptions: {
       input: {
+        live: path.resolve(import.meta.dirname, "live.html"),
         popup: path.resolve(import.meta.dirname, "popup.html"),
         screenshot: path.resolve(import.meta.dirname, "screenshot.html"),
         settings: path.resolve(import.meta.dirname, "settings.html"),
+        transcripts: path.resolve(import.meta.dirname, "transcripts.html"),
         welcome: path.resolve(import.meta.dirname, "welcome.html"),
       },
     },

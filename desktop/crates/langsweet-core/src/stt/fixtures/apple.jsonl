@@ -1,0 +1,9 @@
+{"atMs": 900, "event": {"type": "transcript", "item": 1, "stable": [], "tentative": "来週"}}
+{"atMs": 1700, "event": {"type": "transcript", "item": 1, "stable": [], "tentative": "来週までに使用書"}}
+{"atMs": 3000, "event": {"type": "transcript", "item": 1, "stable": [], "tentative": "来週までに仕様書を送ってください。"}}
+{"atMs": 4600, "event": {"type": "transcript", "item": 1, "stable": [{"text": "来週までに仕様書を送ってください。", "time": {"startMs": 400, "endMs": 3000}}], "tentative": ""}}
+{"atMs": 4600, "event": {"type": "endOfUtterance", "item": 1}}
+{"atMs": 4700, "event": {"type": "transcript", "item": 2, "stable": [], "tentative": "ちょっと"}}
+{"atMs": 6400, "event": {"type": "transcript", "item": 2, "stable": [], "tentative": "ちょっと難しいかもしれません。"}}
+{"atMs": 7000, "event": {"type": "transcript", "item": 2, "stable": [{"text": "ちょっと難しいかもしれません。", "time": {"startMs": 4200, "endMs": 6400}}], "tentative": ""}}
+{"atMs": 7000, "event": {"type": "endOfUtterance", "item": 2}}

@@ -78,6 +78,9 @@ impl ClaudeProvider {
             "system": request.system,
             "messages": request.messages,
         });
+        if request.continues {
+            body["cache_control"] = json!({ "type": "ephemeral" });
+        }
         // Translation is a simple task: low effort keeps it fast and cheap.
         if Self::EFFORT_MODEL_PREFIXES.iter().any(|p| self.model.starts_with(p)) {
             body["output_config"] = json!({ "effort": "low" });

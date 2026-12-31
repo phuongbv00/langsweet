@@ -1,0 +1,16 @@
+{
+  "language": "ja",
+  "target": "vi",
+  "about": "Homophones (仕様書/使用書, 設計/設定, 納期/陽気) and left-out subjects that only the talk before makes clear.",
+  "brief": "Họp tiến độ dự án phần mềm với khách hàng Nhật",
+  "lines": [
+    { "text": "おはようございます。", "translation": "Chào buổi sáng." },
+    { "text": "今日はプロジェクトの進捗について話します。", "translation": "Hôm nay chúng ta sẽ nói về tiến độ dự án.", "terms": ["tiến độ|tiến triển"] },
+    { "text": "まず、仕様書はもうできましたか。", "translation": "Trước hết, bản đặc tả đã xong chưa?", "terms": ["đặc tả|yêu cầu kỹ thuật"] },
+    { "text": "いいえ、まだです。設計レビューが終わっていないので。", "translation": "Chưa ạ, vì buổi review thiết kế chưa xong.", "terms": ["thiết kế"], "voice": "Eddy (Japanese (Japan))" },
+    { "text": "いつ送ってもらえますか。", "translation": "Khi nào anh có thể gửi (bản đặc tả) cho tôi?", "terms": ["gửi"] },
+    { "text": "来週の火曜日までに送ります。", "translation": "Tôi sẽ gửi trước thứ Ba tuần sau.", "terms": ["thứ ba|thứ 3"], "voice": "Eddy (Japanese (Japan))" },
+    { "text": "わかりました。納期は変わりませんね。", "translation": "Tôi hiểu rồi. Thời hạn giao hàng không thay đổi chứ?", "terms": ["thời hạn|hạn giao|kỳ hạn|ngày giao|deadline|hạn chót"] },
+    { "text": "はい、三月十五日のままです。", "translation": "Vâng, vẫn là ngày 15 tháng 3.", "terms": ["15"], "voice": "Eddy (Japanese (Japan))" }
+  ]
+}

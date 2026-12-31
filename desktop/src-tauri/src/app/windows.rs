@@ -1,5 +1,5 @@
 //! Window helpers shared by features: the Welcome and Settings windows, and frameless floating
-//! "overlay" windows (the translation popup; later, live subtitles).
+//! "overlay" windows (the translation popup, live speech).
 
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
@@ -30,7 +30,7 @@ pub fn reopen(app: &AppHandle) {
 /// The first window of a new install: language, permission, a first translation.
 pub fn open_welcome(app: &AppHandle) {
     if !focus(app, WELCOME_LABEL) {
-        open_page(app, WELCOME_LABEL, "Welcome to LangSweet", "welcome.html".into(), 540.0, 440.0);
+        open_page(app, WELCOME_LABEL, "Welcome to LangSweet", "welcome.html".into(), 540.0, 470.0);
     }
 }
 
@@ -51,7 +51,7 @@ pub fn open_settings_at(app: &AppHandle, tab: Option<&str>) {
 }
 
 /// Brings window `label` forward; false when it is not open.
-fn focus(app: &AppHandle, label: &str) -> bool {
+pub fn focus(app: &AppHandle, label: &str) -> bool {
     let Some(window) = app.get_webview_window(label) else { return false };
     let _ = window.unminimize();
     let _ = window.show();
@@ -61,7 +61,7 @@ fn focus(app: &AppHandle, label: &str) -> bool {
 
 /// A normal window of the app; `width` × `height` is its visible panel.
 /// Frameless: the page draws its own title bar, so it looks the same on every OS.
-fn open_page(app: &AppHandle, label: &str, title: &str, page: String, width: f64, height: f64) {
+pub fn open_page(app: &AppHandle, label: &str, title: &str, page: String, width: f64, height: f64) {
     let result = WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
         .title(title)
         .inner_size(width + 2.0 * FRAME_INSET, height + 2.0 * FRAME_INSET)

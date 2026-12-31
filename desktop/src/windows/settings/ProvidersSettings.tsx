@@ -167,42 +167,57 @@ function ProviderRow({ profile, check, onEdit }: { profile: ProfileInfo; check?:
   )
 }
 
-/** Today's usage as a bar. The bar is always there; its figures come once they are known. */
+/** Today's usage as bars. They are always there; their figures come once they are known. */
 function FreeUsage({ usage }: { usage?: Usage }) {
-  const used = usage?.used ?? 0
+  const started = !!usage && (usage.used > 0 || (usage.live ?? 0) > 0)
+  return (
+    <span className="flex flex-col gap-1.5">
+      <span className="flex justify-between gap-3">
+        <span>Free with daily limits</span>
+        {started && <span className="tabular-nums">Reset at {timeOf(usage.resetsAt)}</span>}
+      </span>
+      <UsageBar label="Translations" used={usage?.used} />
+      {usage?.live !== undefined && <UsageBar label="Live translation" used={usage.live} />}
+      {usage?.minutes !== undefined && (
+        <span className="flex justify-between gap-3">
+          <span>Meeting minutes</span>
+          <span className={cn("tabular-nums", usage.minutes === 0 && "text-destructive")}>{usage.minutes === 1 ? "1 talk" : `${usage.minutes} talks`} left today</span>
+        </span>
+      )}
+    </span>
+  )
+}
+
+function UsageBar({ label, used = 0 }: { label: string; used?: number }) {
   // Never "0%" once something is used, nor "100%" while something is left.
   const percent = used <= 0 ? 0 : used >= 1 ? 100 : Math.min(99, Math.max(1, Math.round(used * 100)))
   const full = percent === 100
   return (
-    <span className="flex flex-col gap-1.5">
-      <span className="flex justify-between gap-3">
-        <span>Free with a daily limit</span>
-        {usage && (
-          <span className="flex gap-2 tabular-nums">
-            {percent > 0 && <span>Resets at {timeOf(usage.resetsAt)}</span>}
-            <span className={cn(full && "text-destructive")}>{percent}%</span>
-          </span>
-        )}
-      </span>
+    <span className="flex items-center gap-3">
+      <span className="w-28 shrink-0">{label}</span>
       <span
         role="progressbar"
-        aria-label="Daily limit used"
-        aria-valuenow={usage && percent}
-        className="h-1.5 overflow-hidden rounded-full bg-muted"
+        aria-label={`${label}: daily limit used`}
+        aria-valuenow={percent}
+        className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
       >
         <span
           className={cn("block h-full rounded-full transition-[width]", full ? "bg-destructive" : "bg-primary")}
           style={{ width: `${percent}%` }}
         />
       </span>
+      <span className={cn("w-10 shrink-0 text-right tabular-nums", full && "text-destructive")}>{percent}%</span>
     </span>
   )
 }
 
 const timeOf = (time: number) => new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
 
-/** `used` is 0–1; `resetsAt` is in ms, 0 when nothing is used yet. */
-type Usage = { used: number; resetsAt: number }
+/**
+ * `used` and `live` are 0–1, `minutes` is how many are left; `resetsAt` is in ms, 0 when nothing
+ * is used yet. `live` and `minutes` are missing when the server does not say.
+ */
+type Usage = { used: number; live?: number; minutes?: number; resetsAt: number }
 
 const USAGE_KEY = "langsweet-free-usage"
 
@@ -232,7 +247,12 @@ function useFreeUsage(update: boolean) {
       app.freeQuota().then(
         (quota) => {
           const next = quota
-            ? { used: 1 - quota.remaining, resetsAt: Date.now() + quota.resetsIn * 1000 }
+            ? {
+                used: 1 - quota.remaining,
+                live: quota.live === null ? undefined : 1 - quota.live,
+                minutes: quota.minutes ?? undefined,
+                resetsAt: Date.now() + quota.resetsIn * 1000,
+              }
             : { used: 0, resetsAt: 0 }
           localStorage.setItem(USAGE_KEY, JSON.stringify(next))
           if (live) setUsage(next)

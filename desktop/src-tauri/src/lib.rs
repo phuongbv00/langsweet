@@ -56,6 +56,21 @@ pub fn run() {
             features::screenshot::commands::screenshot_trigger,
             features::screenshot::commands::screenshot_open_permission_settings,
             features::screenshot::commands::screenshot_support,
+            features::live::commands::live_state,
+            features::live::commands::live_start,
+            features::live::commands::live_stop,
+            features::live::commands::live_new,
+            features::live::commands::live_close,
+            features::live::commands::live_configure,
+            features::live::commands::live_support,
+            features::live::commands::live_open_permission_settings,
+            features::live::commands::live_transcripts,
+            features::live::commands::live_transcript,
+            features::live::commands::live_transcript_delete,
+            features::live::commands::live_transcript_export,
+            features::live::commands::live_minutes_write,
+            features::live::commands::live_minutes_cancel,
+            features::live::commands::live_open_transcripts,
         ])
         .setup(|app| {
             // Menu bar only, no Dock icon.
@@ -98,6 +113,7 @@ pub fn run() {
         .run(|app, event| match event {
             // Closing every window must not quit a tray app.
             RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+            RunEvent::Exit => features::all().iter().for_each(|feature| feature.on_exit(app)),
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => app::windows::reopen(app),
             _ => {

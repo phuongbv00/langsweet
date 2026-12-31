@@ -15,4 +15,5 @@ export type FeatureLlm = {
 export const featureLlms: FeatureLlm[] = [
   { id: "selection", title: "Selection", get: (s) => s.features.selection.llm },
   { id: "screenshot", title: "Screenshot", os: ["macos"], get: (s) => s.features.screenshot.llm },
+  { id: "live", title: "Live", os: ["macos"], get: (s) => s.features.live.llm },
 ]
