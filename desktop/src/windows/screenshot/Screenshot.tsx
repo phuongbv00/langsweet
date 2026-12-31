@@ -255,8 +255,8 @@ function ErrorBanner({ view, floating }: { view: ScreenshotView; floating: boole
   const action = view.needsPermission ? "Open System Settings" : view.needsSettings ? "Open Settings" : null
   return (
     <div className={cn("z-10 p-3", floating ? "absolute inset-x-0 top-0" : "absolute inset-0 overflow-y-auto")}>
-      <Alert className="border-amber-500/30 bg-background/95 text-foreground shadow-sm">
-        <TriangleAlert className="text-amber-500" />
+      <Alert className="border-highlight/40 bg-background/95 text-foreground shadow-sm">
+        <TriangleAlert className="text-warning!" />
         <AlertDescription className="text-foreground">
           <p className="selectable whitespace-pre-wrap">{view.error}</p>
           {action && (

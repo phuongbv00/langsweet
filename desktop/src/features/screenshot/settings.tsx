@@ -88,7 +88,7 @@ function ScreenshotSettings() {
           >
             {support.permissionGranted ? (
               <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                <CircleCheck className="size-4 text-green-600" /> Granted
+                <CircleCheck className="size-4 text-success" /> Granted
               </span>
             ) : (
               <Button variant="secondary" onClick={() => screenshot.openPermissionSettings()}>

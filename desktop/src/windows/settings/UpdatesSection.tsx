@@ -46,7 +46,7 @@ export function UpdatesSection() {
       action = (
         <>
           <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-            <CircleCheck className="size-4 text-green-600" /> Up to date
+            <CircleCheck className="size-4 text-success" /> Up to date
           </span>
           <Button variant="secondary" onClick={() => updater.check()}>
             Check again

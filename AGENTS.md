@@ -73,7 +73,7 @@ Pushing and `gh` need a GitHub account with write access to `phuongbv00/langswee
 
 The bundle identifier `io.github.phuongbv00.langsweet` (`tauri.conf.json`) is also the keychain service in `app/secrets.rs`; changing it moves the settings file and loses stored API keys.
 
-The icons are generated from `desktop/src-tauri/icons/source/`: `npx tauri icon src-tauri/icons/source/app-icon.svg` (from `desktop/`, then delete the `android/` and `ios/` folders it adds). The menu bar `tray-template.png` is a separate 44×44 black-on-transparent template image.
+The icons are generated from `desktop/src-tauri/icons/source/`: `npx tauri icon src-tauri/icons/source/app-icon.svg` (from `desktop/`, then delete the `android/` and `ios/` folders it adds). The menu bar `tray-template.png` is a separate 44×44 black-on-transparent template image: `rsvg-convert src-tauri/icons/source/tray-template.svg -o src-tauri/icons/tray-template.png`. There is one logo mark: these two files and `src/components/Logo.tsx` hold the same three paths, so change them together.
 
 
 ## Architecture
@@ -142,4 +142,4 @@ The app enforces a single instance: a second launch forwards its CLI args throug
 
 ### UI
 
-The UI uses React 19, Tailwind 4 and shadcn/ui (`src/components/ui/`, added via `components.json`; the `@` alias points to `src/`). There is one entry per window under `src/windows/` (popup, screenshot, live, transcripts, settings, welcome). Windows use a custom `WindowFrame` so they look the same on every OS. The theme (`src/lib/theme.ts`) toggles shadcn's `.dark` class and caches the choice in localStorage so a window opens in the right theme before settings load. Markdown in translations is rendered with `marked` and sanitized with DOMPurify. The CSP in `tauri.conf.json` is strict, so no remote resources load.
+The UI uses React 19, Tailwind 4 and shadcn/ui (`src/components/ui/`, added via `components.json`; the `@` alias points to `src/`). There is one entry per window under `src/windows/` (popup, screenshot, live, transcripts, settings, welcome). Windows use a custom `WindowFrame` so they look the same on every OS. The theme (`src/lib/theme.ts`) toggles shadcn's `.dark` class and caches the choice in localStorage so a window opens in the right theme before settings load. Colours are tokens in `src/index.css`, light and dark (besides shadcn's: `highlight`, the peach accent, `success` and `warning`); use them, not Tailwind's palette. The font is Google Sans, bundled; Chinese, Japanese and Korean use the system's fonts. Markdown in translations is rendered with `marked` and sanitized with DOMPurify. The CSP in `tauri.conf.json` is strict, so no remote resources load.

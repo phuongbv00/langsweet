@@ -6,6 +6,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import { Logo } from "@/components/Logo"
 import { WindowFrame } from "@/components/WindowFrame"
 import { app, type LiveLine, type MinutesView, type Transcript, type TranscriptInfo, transcripts } from "@/lib/ipc"
 import { renderMarkdown } from "@/lib/markdown"
@@ -67,7 +68,8 @@ export function Transcripts() {
   return (
     <WindowFrame fill>
       <header data-tauri-drag-region className="flex h-12 shrink-0 items-center justify-between border-b pr-2.5 pl-5">
-        <h1 data-tauri-drag-region className="text-[15px] font-semibold">
+        <h1 data-tauri-drag-region className="flex items-center gap-2.5 text-[15px] font-semibold">
+          <Logo className="pointer-events-none h-5.5" />
           Transcripts
         </h1>
         <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={() => getCurrentWindow().close()}>
@@ -95,7 +97,7 @@ export function Transcripts() {
               >
                 <span className="line-clamp-2 text-sm wrap-anywhere">{item.title || "Untitled"}</span>
                 <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  {item.current && <span className="size-1.5 rounded-full bg-red-500" role="img" aria-label="Open in the popup" />}
+                  {item.current && <span className="size-1.5 rounded-full bg-destructive" role="img" aria-label="Open in the popup" />}
                   <span className="truncate">{dateTime(item.id)}</span>
                   <span className="tabular-nums">{clock(item.durationMs)}</span>
                   {item.hasMinutes && <FileText className="size-3 shrink-0" aria-label="Has minutes" />}
@@ -325,7 +327,7 @@ function Markdown({ text }: { text: string }) {
       // Links would replace this window's page; minutes have none of their own.
       onClick={(event) => (event.target as HTMLElement).closest("a") && event.preventDefault()}
       className={cn(
-        "selectable prose prose-neutral max-w-none text-[15px] leading-relaxed dark:prose-invert",
+        "selectable prose prose-theme max-w-none text-[15px] leading-relaxed",
         "prose-headings:mb-1.5 prose-headings:font-semibold prose-h1:mt-1 prose-h1:text-xl prose-h2:mt-5 prose-h2:text-base",
         "prose-p:my-2 prose-ul:my-1 prose-ol:my-1 prose-li:my-0.5",
       )}
@@ -336,8 +338,8 @@ function Markdown({ text }: { text: string }) {
 
 function Problem({ text, className, children }: { text: string; className?: string; children?: ReactNode }) {
   return (
-    <Alert className={cn("flex w-auto shrink-0 items-center gap-2 border-amber-500/30 bg-amber-500/10 py-2 text-foreground", className)}>
-      <TriangleAlert className="shrink-0 text-amber-500!" />
+    <Alert className={cn("flex w-auto shrink-0 items-center gap-2 border-highlight/40 bg-highlight/20 py-2 text-foreground", className)}>
+      <TriangleAlert className="shrink-0 text-warning!" />
       <AlertDescription className="selectable min-w-0 flex-1 text-foreground">{text}</AlertDescription>
       {children}
     </Alert>

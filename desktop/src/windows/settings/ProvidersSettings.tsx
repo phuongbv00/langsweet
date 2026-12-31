@@ -101,7 +101,7 @@ function ProviderRow({ profile, check, onEdit }: { profile: ProfileInfo; check?:
     check?.kind === "busy" ? (
       "Connecting…"
     ) : check?.kind === "ok" ? (
-      <span className="flex items-center gap-1.5 text-green-600">
+      <span className="flex items-center gap-1.5 text-success">
         <CircleCheck className="size-3.5 shrink-0" /> Connected
       </span>
     ) : check?.kind === "error" ? (

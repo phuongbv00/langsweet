@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" width="44" height="44">
+  <!-- The mark in one colour for the macOS menu bar (22 pt at 2x). Render it with
+       `rsvg-convert src-tauri/icons/source/tray-template.svg -o src-tauri/icons/tray-template.png` from desktop/. -->
+  <g transform="translate(1.82 3.92) scale(0.152)">
+    <path d="M70.2 183.4C98 154 143 136 185 136C226 136 258.3 148 258.3 166.4C258.3 180 243 189.6 223 197.4C190 210.2 131 229.2 96 229.2C84 229.2 76 227.6 66 225C55 215 58 195 70.2 183.4Z"/>
+    <path d="M69.3 226C33.6 219 7.2 186.8 7.2 147.5C7.2 71 97.4 8.7 139.9 8.7C156.6 8.7 162.3 19.4 162.3 36.7C162.3 80.1 101.2 122.1 70.2 183.4C61.7 200 59 213 69.3 226Z"/>
+    <path d="M153.7 112.8C159.9 88.3 192.5 51.6 235.1 51.6C251.2 51.6 258.2 55.3 258 62.8C257.4 82.8 224.5 119 186.1 119C175.9 119 166.1 118.9 157.8 118.8C154.4 118.7 153 116.4 153.7 112.8Z"/>
+  </g>
+</svg>

@@ -92,7 +92,7 @@ export function useConnectionTest(choice: LlmChoice) {
     ) : test.kind === "running" ? (
       "Connecting…"
     ) : test.kind === "success" ? (
-      <span className="flex items-center gap-1.5 text-green-600">
+      <span className="flex items-center gap-1.5 text-success">
         <CircleCheck className="size-3.5 shrink-0" /> {test.text}
       </span>
     ) : (

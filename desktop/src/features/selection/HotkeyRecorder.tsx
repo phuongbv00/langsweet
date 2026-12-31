@@ -47,7 +47,7 @@ export function HotkeyRecorder({
   return (
     <Button
       variant={recording ? "default" : "secondary"}
-      className="min-w-32 font-mono"
+      className="min-w-32"
       onClick={() => setRecordingState(!recording)}
     >
       {recording ? "Press shortcut…" : displayAccelerator(value)}

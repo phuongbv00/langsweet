@@ -232,7 +232,7 @@ export function Live() {
             <ContextButton value={options.context} onSave={(context) => configure({ context })} />
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="secondary" size="icon-sm" aria-label={toggleLabel} onClick={toggle}>
+                <Button size="icon-sm" aria-label={toggleLabel} onClick={toggle}>
                   {active ? <Square className="size-3 fill-current" /> : <Play className="size-3.5 fill-current" />}
                 </Button>
               </TooltipTrigger>
@@ -268,8 +268,8 @@ export function Live() {
 
         {problem && (
           <div className={cn("overflow-y-auto px-3 pt-1", lines.length > 0 || active ? "max-h-1/3 shrink-0" : "min-h-0 flex-1")}>
-            <Alert className="flex flex-wrap items-center gap-x-2 gap-y-1 border-amber-500/30 bg-amber-500/10 py-1.5 text-foreground">
-              <TriangleAlert className="shrink-0 self-start text-amber-500!" />
+            <Alert className="flex flex-wrap items-center gap-x-2 gap-y-1 border-highlight/40 bg-highlight/20 py-1.5 text-foreground">
+              <TriangleAlert className="shrink-0 self-start text-warning!" />
               <AlertDescription className="min-w-40 flex-1 text-[13px] text-wrap! text-foreground [@media(max-height:260px)]:text-xs">
                 <p className="selectable whitespace-pre-wrap wrap-anywhere">{problem}</p>
               </AlertDescription>
@@ -436,7 +436,7 @@ function StatusDot({ status }: { status: LiveView["status"] }) {
       aria-label={listening ? "Listening" : "Stopped"}
       className={cn(
         "pointer-events-none size-2 rounded-full",
-        listening ? "bg-red-500 motion-safe:animate-pulse" : "bg-muted-foreground/40",
+        listening ? "bg-destructive motion-safe:animate-pulse" : "bg-muted-foreground/40",
       )}
     />
   )

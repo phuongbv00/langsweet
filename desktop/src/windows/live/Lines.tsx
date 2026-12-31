@@ -132,7 +132,7 @@ function Translation({ text, revised, language }: { text: string; revised: boole
     shown.current = text
     if (!revised || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
     const highlight = ref.current?.animate(
-      [{ backgroundColor: "rgb(245 158 11 / 0.3)" }, { backgroundColor: "rgb(245 158 11 / 0)" }],
+      [{ backgroundColor: "rgb(255 193 168 / 0.5)" }, { backgroundColor: "rgb(255 193 168 / 0)" }],
       { duration: 1600, easing: "ease-out" },
     )
     return () => highlight?.cancel()

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentType, type Reac
 
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Logo } from "@/components/Logo"
 import { WindowFrame } from "@/components/WindowFrame"
 import { featureSettingsSections } from "@/features/registry"
 import { displayAccelerator } from "@/features/selection/accelerator"
@@ -40,13 +41,14 @@ export function Welcome() {
 
   return (
     <WindowFrame fill>
-      <header data-tauri-drag-region className="flex h-12 shrink-0 items-center justify-end pr-2.5">
+      <header data-tauri-drag-region className="flex h-12 shrink-0 items-center justify-between pr-2.5 pl-10">
+        <Logo className="pointer-events-none mt-5 h-11" />
         <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={close}>
           <X />
         </Button>
       </header>
 
-      <main key={id} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-10 pt-2 pb-6">
+      <main key={id} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-10 pt-5 pb-4">
         <Component />
       </main>
 
@@ -60,7 +62,7 @@ export function Welcome() {
         </div>
         <div className="flex justify-center gap-1.5" role="img" aria-label={`Step ${index + 1} of ${steps.length}`}>
           {steps.map((step, i) => (
-            <span key={step.id} className={cn("size-1.5 rounded-full", i === index ? "bg-foreground" : "bg-foreground/20")} />
+            <span key={step.id} className={cn("h-1.5 rounded-full", i === index ? "w-5 bg-primary" : "w-1.5 bg-input")} />
           ))}
         </div>
         <div className="flex justify-end">
@@ -76,8 +78,8 @@ export function Welcome() {
 /** The title and explanation of a step. */
 function Heading({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="mb-6">
-      <h1 className="text-xl font-semibold">{title}</h1>
+    <div className="mb-5">
+      <h1 className="text-2xl font-bold">{title}</h1>
       <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{children}</p>
     </div>
   )
@@ -85,7 +87,7 @@ function Heading({ title, children }: { title: string; children: ReactNode }) {
 
 function Key({ children }: { children: ReactNode }) {
   return (
-    <kbd className="shrink-0 rounded-md border bg-background px-1.5 py-0.5 font-mono text-xs text-foreground">
+    <kbd className="shrink-0 rounded-sm border border-input bg-card px-1.5 py-0.5 font-sans text-xs font-semibold text-foreground">
       {children}
     </kbd>
   )
@@ -99,15 +101,15 @@ function FeaturesStep() {
         Translate from any app without leaving it. LangSweet stays in the{" "}
         {platform.os === "macos" ? "menu bar" : "system tray"}, ready when you press a shortcut.
       </Heading>
-      <ul className="flex flex-col gap-5">
+      <ul className="flex flex-col gap-4">
         {featureSettingsSections.map(({ id, icon: Icon, intro }) =>
           !intro || (intro.os && !intro.os.includes(platform.os)) ? null : (
             <li key={id} className="flex items-start gap-3.5">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground">
                 <Icon className="size-4.5" />
               </span>
               <div className="min-w-0 flex-1">
-                <h2 className="text-sm font-medium">{intro.title}</h2>
+                <h2 className="text-sm font-semibold">{intro.title}</h2>
                 <p className="mt-0.5 text-[13px] leading-snug text-muted-foreground">{intro.description}</p>
               </div>
               {!platform.manualShortcuts && <Key>{displayAccelerator(intro.hotkey(settings))}</Key>}
@@ -155,7 +157,7 @@ function AccessStep() {
       </Heading>
       {platform.accessibilityTrusted ? (
         <p className="flex items-center gap-2 text-sm">
-          <CircleCheck className="size-4.5 text-green-600" /> Access granted
+          <CircleCheck className="size-4.5 text-success" /> Access granted
         </p>
       ) : (
         <>
@@ -240,7 +242,7 @@ function TryStep() {
         aria-label="Sample text"
         value={sampleFor(settings.general.primaryLanguage)}
         onClick={selectSample}
-        className="w-full shrink-0 resize-none rounded-lg border bg-transparent px-3 py-2.5 text-sm outline-none focus-visible:border-ring"
+        className="w-full shrink-0 resize-none rounded-lg border border-input bg-card px-3 py-2.5 text-sm outline-none focus-visible:border-ring"
       />
       {!platform.manualShortcuts && (
         <div className="mt-4 flex items-center justify-between gap-6">
