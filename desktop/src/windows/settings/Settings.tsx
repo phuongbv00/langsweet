@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import { Logo } from "@/components/Logo"
 import { WindowFrame } from "@/components/WindowFrame"
 import { featureSettingsSections, type SettingsSection } from "@/features/registry"
 import { cn } from "@/lib/utils"
@@ -16,7 +17,7 @@ import { useUpdateView } from "./UpdatesSection"
 const groups: SettingsSection[][] = [
   [
     { id: "general", title: "General", icon: Settings2, Component: GeneralSettings },
-    { id: "providers", title: "Providers", icon: KeyRound, Component: ProvidersSettings },
+    { id: "providers", title: "AI Service", icon: KeyRound, Component: ProvidersSettings },
   ],
   featureSettingsSections,
 ]
@@ -50,7 +51,8 @@ export function Settings() {
     <WindowFrame fill>
       {/* Our own title bar, the same on every OS. */}
       <header data-tauri-drag-region className="flex h-12 shrink-0 items-center justify-between border-b pr-2.5 pl-5">
-        <h1 data-tauri-drag-region className="text-[15px] font-semibold">
+        <h1 data-tauri-drag-region className="flex items-center gap-2.5 text-[15px] font-semibold">
+          <Logo className="pointer-events-none h-5.5" />
           Settings
         </h1>
         <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={() => getCurrentWindow().close()}>
@@ -69,7 +71,7 @@ export function Settings() {
                   className={cn(
                     "flex h-9 items-center gap-3 rounded-lg px-3 text-left text-sm transition-colors",
                     "[&_svg]:size-4 [&_svg]:shrink-0",
-                    id === active ? "bg-accent font-medium text-accent-foreground" : "hover:bg-accent/60",
+                    id === active ? "bg-accent font-semibold text-accent-foreground" : "hover:bg-accent/60",
                   )}
                 >
                   <Icon /> {title}
@@ -113,7 +115,7 @@ function VersionLabel({ onShowError }: { onShowError: () => void }) {
       {view?.version && (
         <Button
           size="icon-sm"
-          className="rounded-full"
+          className="rounded-full bg-highlight text-highlight-foreground hover:bg-highlight/80"
           title={label}
           aria-label={label}
           disabled={busy}

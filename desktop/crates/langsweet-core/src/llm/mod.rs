@@ -51,11 +51,14 @@ pub struct ChatRequest {
     pub system: String,
     pub messages: Vec<Message>,
     pub max_tokens: u32,
+    /// The next request will repeat this one and go on from there: worth caching, where the
+    /// provider has to be told (Claude). Others cache by themselves.
+    pub continues: bool,
 }
 
 impl ChatRequest {
     pub fn new(system: impl Into<String>, messages: Vec<Message>) -> Self {
-        Self { system: system.into(), messages, max_tokens: 4096 }
+        Self { system: system.into(), messages, max_tokens: 4096, continues: false }
     }
 
     /// A single-turn request.

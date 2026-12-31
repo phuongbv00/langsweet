@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["src-tauri", "crates/*"]
+# Other people's code, as it is: not checked by our clippy and tests.
+exclude = ["vendor"]
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
@@ -24,4 +26,7 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.langsweet-ocr]
+opt-level = 3
+
+[profile.dev.package.langsweet-asr]
 opt-level = 3

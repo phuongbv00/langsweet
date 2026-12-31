@@ -50,20 +50,20 @@ function ScreenshotSettings() {
     <>
       <Section
         title="Shortcut"
-        footer="Text is read on this computer. Only the text, not the picture, is sent to the model; repeated text is reused."
+        footer="Text is recognized on this computer. Only text is sent to your AI service, never the image."
       >
         <Row
           label="Translate screenshot"
           description={
             failed ? (
               <span className="text-destructive">
-                This shortcut could not be registered — another app may be using it. Pick a different one.
+                This shortcut is unavailable. Another app may be using it. Choose a different one.
               </span>
             ) : (
               platform.os === "linux" ? (
-                "Press the shortcut, drag over the part of the screen to translate, then press Enter (Esc cancels)."
+                "Press the shortcut, select the area to translate, then press Enter (Esc cancels)."
               ) : (
-                "Press the shortcut, then drag over the part of the screen to translate (Space picks a window, Esc cancels)."
+                "Press the shortcut, then select the area to translate (Space selects a window, Esc cancels)."
               )
             )
           }
@@ -82,13 +82,13 @@ function ScreenshotSettings() {
             label="Screen Recording"
             description={
               support.permissionGranted
-                ? "Lets LangSweet read the part of the screen you pick."
+                ? "Lets LangSweet read the part of the screen you select."
                 : "Needed to read the screen. After enabling LangSweet in System Settings, quit and reopen it."
             }
           >
             {support.permissionGranted ? (
               <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                <CircleCheck className="size-4 text-green-600" /> Granted
+                <CircleCheck className="size-4 text-success" /> Granted
               </span>
             ) : (
               <Button variant="secondary" onClick={() => screenshot.openPermissionSettings()}>
@@ -109,7 +109,7 @@ export const screenshotSettings: SettingsSection = {
   Component: ScreenshotSettings,
   intro: {
     title: "Translate a screenshot",
-    description: "For text you cannot select: drag over part of the screen and read the translation in place.",
+    description: "For text you cannot select: capture part of the screen and read the translation in place.",
     hotkey: (s) => s.features.screenshot.hotkey,
     os: ["macos", "linux"],
   },

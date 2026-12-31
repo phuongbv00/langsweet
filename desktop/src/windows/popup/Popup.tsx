@@ -197,8 +197,8 @@ export function Popup() {
           </div>
         )}
         {error && (
-          <Alert className="border-amber-500/30 bg-amber-500/10 text-foreground">
-            <TriangleAlert className="text-amber-500" />
+          <Alert className="border-highlight/40 bg-highlight/20 text-foreground">
+            <TriangleAlert className="text-warning!" />
             <AlertDescription className="text-foreground">
               <p className="selectable whitespace-pre-wrap">{error}</p>
               {(translation.needsSettings || session?.needsAccessibility) && (
@@ -237,7 +237,7 @@ export function Popup() {
           </TooltipTrigger>
           <TooltipContent>Replace the selected text with the translation ({isMac ? "⌘↩" : "Ctrl+Enter"})</TooltipContent>
         </Tooltip>
-        <Button variant="secondary" disabled={!text} onClick={copy}>
+        <Button disabled={!text} onClick={copy}>
           {copied ? <Check /> : <Copy />}
           {copied ? "Copied" : "Copy"}
         </Button>
@@ -251,7 +251,7 @@ function TranslationText({ markdown }: { markdown: string }) {
   return (
     <div
       className={cn(
-        "selectable prose prose-neutral max-h-[420px] max-w-none overflow-y-auto text-[15px] leading-relaxed dark:prose-invert",
+        "selectable prose prose-theme max-h-[420px] max-w-none overflow-y-auto text-[15px] leading-relaxed",
         "prose-headings:mb-1.5 prose-headings:mt-0 prose-headings:font-semibold prose-h1:text-xl prose-h2:text-lg prose-h3:text-base",
         "prose-p:my-0 prose-p:mb-2.5 last:prose-p:mb-0 prose-ul:my-1 prose-ol:my-1 prose-li:my-0.5",
         "prose-code:rounded prose-code:bg-foreground/10 prose-code:px-1 prose-code:py-0.5 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none",

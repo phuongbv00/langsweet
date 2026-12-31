@@ -13,7 +13,7 @@ export const FRAME_INSET = 12
 export function WindowFrame({
   children,
   className,
-  radius = 14,
+  radius = 18,
   ref,
   fill = false,
   tabIndex,
@@ -31,9 +31,9 @@ export function WindowFrame({
       <div
         style={{ borderRadius: radius }}
         className={cn(
-          "relative flex flex-col overflow-hidden border border-black/10 bg-background text-foreground",
-          "shadow-[0_1px_2px_rgb(0_0_0/0.08),0_6px_20px_-4px_rgb(0_0_0/0.25)]",
-          "dark:border-white/12 dark:shadow-[0_1px_2px_rgb(0_0_0/0.4),0_8px_24px_-4px_rgb(0_0_0/0.6)]",
+          "relative flex flex-col overflow-hidden border bg-background text-foreground",
+          "shadow-[0_1px_2px_rgb(59_37_69/0.1),0_6px_20px_-4px_rgb(59_37_69/0.3)]",
+          "dark:shadow-[0_1px_2px_rgb(0_0_0/0.4),0_8px_24px_-4px_rgb(0_0_0/0.6)]",
           fill && "h-full",
           className,
         )}

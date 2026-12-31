@@ -6,7 +6,7 @@ pub enum LlmError {
     MissingApiKey { provider: String },
 
     /// The server has no default model and none was picked.
-    #[error("No model picked. Pick one in Settings → Providers.")]
+    #[error("No model selected. Choose one in Settings → AI Service.")]
     MissingModel,
 
     #[error("Invalid base URL: {0}")]
@@ -19,7 +19,7 @@ pub enum LlmError {
     RateLimited { retry_after: Option<String> },
 
     /// LangSweet Free: today's quota (of this device, or of everyone) is used up.
-    #[error("LangSweet Free has reached today's limit. Try again in {}, or add a provider with your own API key.", wait(*.resets_in))]
+    #[error("LangSweet Free has reached today's limit. Try again in {}, or add an AI service with your own API key.", wait(*.resets_in))]
     FreeLimit { resets_in: u64 },
 
     #[error("The server is overloaded. Please try again.{}", suffix(.0))]
@@ -147,7 +147,7 @@ mod tests {
         );
         assert_eq!(
             LlmError::FreeLimit { resets_in: 17000 }.to_string(),
-            "LangSweet Free has reached today's limit. Try again in about 5 hours, or add a provider with your own API key."
+            "LangSweet Free has reached today's limit. Try again in about 5 hours, or add an AI service with your own API key."
         );
         assert!(LlmError::FreeLimit { resets_in: 1200 }.to_string().contains("in 20 minutes,"));
         assert_eq!(LlmError::Api { status: None, message: "x".into() }.to_string(), "Error: x");

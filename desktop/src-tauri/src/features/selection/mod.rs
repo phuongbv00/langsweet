@@ -12,13 +12,14 @@ use std::time::{Duration, Instant};
 use futures_util::StreamExt;
 use langsweet_core::translate::{self, Language, TranslateEvent, TranslateJob};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 use super::{Feature, ShortcutSpec, TrayItem};
 use crate::app::jobs::Jobs;
 use crate::app::settings::{Settings, SettingsState};
 use crate::app::shortcuts::ShortcutStatus;
+use crate::app::windows::{self, DesktopPoint};
 use crate::app::{self, effective_target, target_label};
 
 pub const ID: &str = "selection";
@@ -158,6 +159,8 @@ pub struct SelectionState {
     translation: Mutex<TranslationView>,
     /// The app the current session's text was read from, for "Replace".
     target: Mutex<replace::Target>,
+    /// The white space selected around that text; "Replace" puts it back.
+    around: Mutex<(String, String)>,
     pub(crate) popup: Mutex<popup::PopupPlacement>,
 }
 
@@ -174,14 +177,17 @@ impl SelectionState {
 
 /// Hotkey / tray / `--translate`: read the selection, then open the popup.
 pub fn trigger(app: &AppHandle) {
-    let cursor = app.cursor_position().ok().map(|p| PhysicalPosition::new(p.x as i32, p.y as i32));
+    let cursor = windows::cursor(app);
     // Before the popup takes focus.
     *app.state::<SelectionState>().target.lock().unwrap() = replace::capture_target();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let read = tauri::async_runtime::spawn_blocking(reader::read_selected_text).await;
         let (text, error, needs_accessibility) = match read {
-            Ok(Ok(Some(text))) => (text, None, false),
+            Ok(Ok(Some(selection))) => {
+                *app.state::<SelectionState>().around.lock().unwrap() = (selection.before, selection.after);
+                (selection.text, None, false)
+            }
             Ok(Ok(None)) => (String::new(), Some("No selected text found.".to_string()), false),
             Ok(Err(reader::ReadError::AccessibilityDenied)) => {
                 app::request_accessibility();
@@ -206,7 +212,7 @@ fn open_session(
     text: String,
     error: Option<String>,
     needs_accessibility: bool,
-    cursor: Option<PhysicalPosition<i32>>,
+    cursor: Option<DesktopPoint>,
 ) {
     let state = app.state::<SelectionState>();
     app.state::<Jobs>().cancel(ID);
@@ -296,7 +302,8 @@ pub async fn replace_selection(app: &AppHandle) -> Result<(), String> {
     let target = *state.target.lock().unwrap();
     close(app);
     let pasted = {
-        let text = text.clone();
+        let (before, after) = state.around.lock().unwrap().clone();
+        let text = format!("{before}{text}{after}");
         tauri::async_runtime::spawn_blocking(move || replace::replace(target, &text))
             .await
             .unwrap_or_else(|e| Err(format!("Could not replace the selection: {e}")))

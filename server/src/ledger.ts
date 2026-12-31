@@ -1,16 +1,28 @@
 import { DurableObject } from "cloudflare:workers"
 
-export type Limits = { deviceTokens: number; ipTokens: number; budget: number }
+/** Something a request uses up. */
+export type Charge = {
+  /** What it is counted under, e.g. "device:…". */
+  key: string
+  /** The most the request can use. */
+  amount: number
+  /** Per day. */
+  limit: number
+  /**
+   * The limit can never be passed. Otherwise whoever has anything left may finish one more
+   * request, so nobody is stuck with a remainder too small to use.
+   */
+  exact?: boolean
+}
 
-export type Reservation = { ok: true; id: string } | { ok: false; reason: "quota" | "budget" }
-
-const BUDGET = "budget"
+/** `refused`: which charge was over its limit. */
+export type Reservation = { ok: true; id: string } | { ok: false; refused: number }
 
 const today = () => new Date().toISOString().slice(0, 10)
 
 /**
- * Counts what was used today, by device, by network and in total. There is one instance for
- * the whole service, so the budget is exact however many requests arrive at once.
+ * Counts what was used today, by device, by network and in total, of whatever is limited. There is one instance for
+ * the whole service, so a budget is exact however many requests arrive at once.
  *
  * A request first reserves the most it can cost, then settles on what it did cost. If the
  * Worker dies in between, the reservation stands: the budget errs on the safe side.
@@ -20,45 +32,41 @@ export class Ledger extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
+    // `held` is the older form of `reserved`; what it held stays counted.
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS used (day TEXT, key TEXT, amount REAL NOT NULL, PRIMARY KEY (day, key));
-      CREATE TABLE IF NOT EXISTS held (id TEXT PRIMARY KEY, day TEXT, device TEXT, ip TEXT, tokens REAL, cost REAL);
+      CREATE TABLE IF NOT EXISTS reserved (id TEXT PRIMARY KEY, day TEXT, charges TEXT);
+      DROP TABLE IF EXISTS held;
     `)
   }
 
-  /** `tokens` and `cost` (USD) are the most the request can use. */
-  reserve(device: string, ip: string, tokens: number, cost: number, limits: Limits): Reservation {
+  reserve(charges: Charge[]): Reservation {
     return this.ctx.storage.transactionSync((): Reservation => {
       const day = this.startDay()
-      if (this.used(day, BUDGET) + cost > limits.budget) return { ok: false, reason: "budget" }
-      // Whoever has anything left may finish one more request, so nobody is stuck with a
-      // remainder too small to use.
-      if (this.used(day, device) >= limits.deviceTokens || this.used(day, ip) >= limits.ipTokens) {
-        return { ok: false, reason: "quota" }
-      }
+      const refused = charges.findIndex(({ key, amount, limit, exact }) => {
+        const used = this.used(day, key)
+        return exact ? used + amount > limit : used >= limit
+      })
+      if (refused >= 0) return { ok: false, refused }
       const id = crypto.randomUUID()
-      this.sql.exec("INSERT INTO held VALUES (?, ?, ?, ?, ?, ?)", id, day, device, ip, tokens, cost)
-      this.add(day, device, tokens)
-      this.add(day, ip, tokens)
-      this.add(day, BUDGET, cost)
+      const held = charges.map(({ key, amount }) => [key, amount])
+      this.sql.exec("INSERT INTO reserved VALUES (?, ?, ?)", id, day, JSON.stringify(held))
+      for (const { key, amount } of charges) this.add(day, key, amount)
       return { ok: true, id }
     })
   }
 
-  /** Replaces a reservation by what the request really used. */
-  settle(id: string, tokens: number, cost: number): void {
+  /** Replaces a reservation by what the request really used, in the order of its charges. */
+  settle(id: string, amounts: number[]): void {
     this.ctx.storage.transactionSync(() => {
-      const [held] = this.sql
-        .exec<{ day: string; device: string; ip: string; tokens: number; cost: number }>("DELETE FROM held WHERE id = ? RETURNING *", id)
-        .toArray()
-      if (!held) return // settled already, or from a day that is over
-      this.add(held.day, held.device, tokens - held.tokens)
-      this.add(held.day, held.ip, tokens - held.tokens)
-      this.add(held.day, BUDGET, cost - held.cost)
+      const [row] = this.sql.exec<{ day: string; charges: string }>("DELETE FROM reserved WHERE id = ? RETURNING *", id).toArray()
+      if (!row) return // settled already, or from a day that is over
+      const held: [string, number][] = JSON.parse(row.charges)
+      held.forEach(([key, amount], i) => amounts[i] !== amount && this.add(row.day, key, amounts[i] - amount))
     })
   }
 
-  /** Tokens used today by `key`. */
+  /** What was used today of `key`. */
   usedToday(key: string): number {
     return this.used(today(), key)
   }
@@ -77,7 +85,7 @@ export class Ledger extends DurableObject<Env> {
   private startDay(): string {
     const day = today()
     this.sql.exec("DELETE FROM used WHERE day < ?", day)
-    this.sql.exec("DELETE FROM held WHERE day < ?", day)
+    this.sql.exec("DELETE FROM reserved WHERE day < ?", day)
     return day
   }
 

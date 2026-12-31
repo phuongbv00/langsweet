@@ -2,8 +2,9 @@ use std::ptr;
 use std::time::Duration;
 
 use accessibility_sys::{
-    AXUIElementCopyAttributeValue, AXUIElementCreateSystemWide, AXUIElementGetTypeID, AXUIElementRef,
-    AXUIElementSetMessagingTimeout, kAXErrorSuccess, kAXFocusedUIElementAttribute, kAXSelectedTextAttribute,
+    AXUIElementCopyAttributeValue, AXUIElementCreateSystemWide, AXUIElementGetTypeID, AXUIElementIsAttributeSettable,
+    AXUIElementRef, AXUIElementSetMessagingTimeout, kAXErrorSuccess, kAXFocusedUIElementAttribute, kAXSelectedTextAttribute,
+    kAXValueAttribute,
 };
 use core_foundation::base::{CFRelease, CFType, CFTypeRef, TCFType};
 use core_foundation::string::CFString;
@@ -16,20 +17,21 @@ use objc2_foundation::{NSArray, NSData, NSString};
 
 use super::ReadError;
 
-pub fn read() -> Result<Option<String>, ReadError> {
+/// The selected text, and whether it surely can be edited.
+pub fn read() -> Result<(Option<String>, bool), ReadError> {
     if !crate::app::accessibility_trusted() {
         return Err(ReadError::AccessibilityDenied);
     }
-    if let Some(text) = read_via_accessibility()
+    if let Some((text, editable)) = read_via_accessibility()
         && !text.trim().is_empty()
     {
-        return Ok(Some(text));
+        return Ok((Some(text), editable));
     }
-    Ok(read_via_copy())
+    Ok((read_via_copy(), false))
 }
 
 /// Fast path: ask the focused UI element for its selected text.
-fn read_via_accessibility() -> Option<String> {
+fn read_via_accessibility() -> Option<(String, bool)> {
     unsafe {
         let system = AXUIElementCreateSystemWide();
         if system.is_null() {
@@ -60,7 +62,16 @@ fn read_via_accessibility() -> Option<String> {
         if status != kAXErrorSuccess || selected.is_null() {
             return None;
         }
-        CFType::wrap_under_create_rule(selected).downcast::<CFString>().map(|s| s.to_string())
+        let text = CFType::wrap_under_create_rule(selected).downcast::<CFString>()?.to_string();
+        // Both: a terminal's text can be selected, but its content not set.
+        let editable = [kAXSelectedTextAttribute, kAXValueAttribute].into_iter().all(|name| {
+            let mut settable = 0;
+            let attribute = CFString::from_static_string(name);
+            let element = focused.as_CFTypeRef() as AXUIElementRef;
+            let status = AXUIElementIsAttributeSettable(element, attribute.as_concrete_TypeRef(), &mut settable);
+            status == kAXErrorSuccess && settable != 0
+        });
+        Some((text, editable))
     }
 }
 

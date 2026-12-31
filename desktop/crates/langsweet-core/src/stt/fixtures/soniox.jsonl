@@ -1,0 +1,8 @@
+{"atMs": 900, "event": {"type": "transcript", "item": 1, "stable": [], "tentative": "来週"}}
+{"atMs": 1400, "event": {"type": "transcript", "item": 1, "stable": [{"text": "来週", "time": {"startMs": 400, "endMs": 900}, "speaker": "1", "language": "ja"}], "tentative": "までに使用"}}
+{"atMs": 2200, "event": {"type": "transcript", "item": 1, "stable": [{"text": "来週", "time": {"startMs": 400, "endMs": 900}, "speaker": "1", "language": "ja"}, {"text": "までに", "time": {"startMs": 900, "endMs": 1300}, "speaker": "1", "language": "ja"}], "tentative": "仕様書を送って"}}
+{"atMs": 3500, "event": {"type": "transcript", "item": 1, "stable": [{"text": "来週", "time": {"startMs": 400, "endMs": 900}, "speaker": "1", "language": "ja"}, {"text": "までに", "time": {"startMs": 900, "endMs": 1300}, "speaker": "1", "language": "ja"}, {"text": "仕様書を送ってください。", "time": {"startMs": 1300, "endMs": 3000}, "speaker": "1", "language": "ja"}], "tentative": ""}}
+{"atMs": 3500, "event": {"type": "endOfUtterance", "item": 1}}
+{"atMs": 4800, "event": {"type": "transcript", "item": 2, "stable": [{"text": "ちょっと", "time": {"startMs": 4200, "endMs": 4700}, "speaker": "2", "language": "ja"}], "tentative": "難しい"}}
+{"atMs": 6900, "event": {"type": "transcript", "item": 2, "stable": [{"text": "ちょっと", "time": {"startMs": 4200, "endMs": 4700}, "speaker": "2", "language": "ja"}, {"text": "難しいかもしれません。", "time": {"startMs": 4700, "endMs": 6400}, "speaker": "2", "language": "ja"}], "tentative": ""}}
+{"atMs": 6900, "event": {"type": "endOfUtterance", "item": 2}}

@@ -50,11 +50,11 @@ export function ProvidersSettings() {
   return (
     <>
       <Section
-        title="Providers"
-        footer={`Every feature translates with the selected provider. API keys are stored in ${KEY_STORE[platform.os]}.`}
+        title="AI Service"
+        footer={`All features use the selected service. API keys are stored in ${KEY_STORE[platform.os]}.`}
       >
         {profiles.length > 0 && (
-          <div role="radiogroup" aria-label="Provider in use" className="divide-y">
+          <div role="radiogroup" aria-label="AI service in use" className="divide-y">
             {profiles.map((profile) =>
               editing === profile.id ? (
                 <ProviderForm key={profile.id} profile={profile} onCancel={() => setEditing(null)} onSaved={onSaved} />
@@ -74,14 +74,14 @@ export function ProvidersSettings() {
         ) : (
           <div className="py-3">
             <Button variant="outline" onClick={() => setEditing("new")}>
-              <Plus /> Add provider
+              <Plus /> Add AI service
             </Button>
           </div>
         )}
       </Section>
 
       {active && providerOf(active) !== "free" && (
-        <Section title="Models" footer="Selecting another provider resets these to its default model.">
+        <Section title="Models" footer="Switching to another service resets these to its default model.">
           {featureLlms
             .filter((f) => !f.os || f.os.includes(platform.os))
             .map((feature) => (
@@ -101,7 +101,7 @@ function ProviderRow({ profile, check, onEdit }: { profile: ProfileInfo; check?:
     check?.kind === "busy" ? (
       "Connecting…"
     ) : check?.kind === "ok" ? (
-      <span className="flex items-center gap-1.5 text-green-600">
+      <span className="flex items-center gap-1.5 text-success">
         <CircleCheck className="size-3.5 shrink-0" /> Connected
       </span>
     ) : check?.kind === "error" ? (
@@ -111,7 +111,7 @@ function ProviderRow({ profile, check, onEdit }: { profile: ProfileInfo; check?:
     ) : type === "free" ? (
       <FreeUsage usage={usage} />
     ) : !profile.hasKey && type !== "custom" ? (
-      <span className="text-destructive">No API key yet</span>
+      <span className="text-destructive">No API key</span>
     ) : (
       service !== profile.label && service
     )
@@ -119,7 +119,7 @@ function ProviderRow({ profile, check, onEdit }: { profile: ProfileInfo; check?:
   return (
     <div className="flex min-h-14 items-center gap-2 py-2">
       {/* The radio button lies under its content, so that the content can hold the info button. */}
-      <div className="relative flex min-w-0 flex-1 items-center gap-3 py-1.5">
+      <div className={cn("relative flex min-w-0 flex-1 gap-3 py-1.5", status ? "items-start" : "items-center")}>
         <button
           type="button"
           role="radio"
@@ -131,6 +131,8 @@ function ProviderRow({ profile, check, onEdit }: { profile: ProfileInfo; check?:
         <span
           className={cn(
             "pointer-events-none relative flex size-4 shrink-0 items-center justify-center rounded-full border",
+            // Level with the name, the first of several lines.
+            status && "mt-0.5",
             profile.active ? "border-primary bg-primary" : "border-input",
           )}
         >
@@ -167,42 +169,57 @@ function ProviderRow({ profile, check, onEdit }: { profile: ProfileInfo; check?:
   )
 }
 
-/** Today's usage as a bar. The bar is always there; its figures come once they are known. */
+/** Today's usage as bars. They are always there; their figures come once they are known. */
 function FreeUsage({ usage }: { usage?: Usage }) {
-  const used = usage?.used ?? 0
+  const started = !!usage && (usage.used > 0 || (usage.live ?? 0) > 0)
+  return (
+    <span className="flex flex-col gap-1.5">
+      <span className="flex justify-between gap-3">
+        <span>Free, with daily limits</span>
+        {started && <span className="tabular-nums">Resets at {timeOf(usage.resetsAt)}</span>}
+      </span>
+      <UsageBar label="Translations" used={usage?.used} />
+      {usage?.live !== undefined && <UsageBar label="Live translation" used={usage.live} />}
+      {usage?.minutes !== undefined && (
+        <span className="flex justify-between gap-3">
+          <span>Session recaps</span>
+          <span className={cn("tabular-nums", usage.minutes === 0 && "text-destructive")}>{usage.minutes} left today</span>
+        </span>
+      )}
+    </span>
+  )
+}
+
+function UsageBar({ label, used = 0 }: { label: string; used?: number }) {
   // Never "0%" once something is used, nor "100%" while something is left.
   const percent = used <= 0 ? 0 : used >= 1 ? 100 : Math.min(99, Math.max(1, Math.round(used * 100)))
   const full = percent === 100
   return (
-    <span className="flex flex-col gap-1.5">
-      <span className="flex justify-between gap-3">
-        <span>Free with a daily limit</span>
-        {usage && (
-          <span className="flex gap-2 tabular-nums">
-            {percent > 0 && <span>Resets at {timeOf(usage.resetsAt)}</span>}
-            <span className={cn(full && "text-destructive")}>{percent}%</span>
-          </span>
-        )}
-      </span>
+    <span className="flex items-center gap-3">
+      <span className="w-28 shrink-0">{label}</span>
       <span
         role="progressbar"
-        aria-label="Daily limit used"
-        aria-valuenow={usage && percent}
-        className="h-1.5 overflow-hidden rounded-full bg-muted"
+        aria-label={`${label}: daily limit used`}
+        aria-valuenow={percent}
+        className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
       >
         <span
           className={cn("block h-full rounded-full transition-[width]", full ? "bg-destructive" : "bg-primary")}
           style={{ width: `${percent}%` }}
         />
       </span>
+      <span className={cn("w-10 shrink-0 text-right tabular-nums", full && "text-destructive")}>{percent}%</span>
     </span>
   )
 }
 
 const timeOf = (time: number) => new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
 
-/** `used` is 0–1; `resetsAt` is in ms, 0 when nothing is used yet. */
-type Usage = { used: number; resetsAt: number }
+/**
+ * `used` and `live` are 0–1, `minutes` is how many are left; `resetsAt` is in ms, 0 when nothing
+ * is used yet. `live` and `minutes` are missing when the server does not say.
+ */
+type Usage = { used: number; live?: number; minutes?: number; resetsAt: number }
 
 const USAGE_KEY = "langsweet-free-usage"
 
@@ -232,7 +249,12 @@ function useFreeUsage(update: boolean) {
       app.freeQuota().then(
         (quota) => {
           const next = quota
-            ? { used: 1 - quota.remaining, resetsAt: Date.now() + quota.resetsIn * 1000 }
+            ? {
+                used: 1 - quota.remaining,
+                live: quota.live === null ? undefined : 1 - quota.live,
+                minutes: quota.minutes ?? undefined,
+                resetsAt: Date.now() + quota.resetsIn * 1000,
+              }
             : { used: 0, resetsAt: 0 }
           localStorage.setItem(USAGE_KEY, JSON.stringify(next))
           if (live) setUsage(next)
@@ -394,7 +416,7 @@ function ProviderForm({
                 })
               }
             >
-              Delete it and its API key?
+              Delete this service and its API key?
             </Button>
           ) : (
             <Button type="button" variant="ghost" className="mr-auto" onClick={() => setConfirming(true)}>
@@ -425,7 +447,7 @@ function ModelRow({ feature, profile }: { feature: FeatureLlm; profile: ProfileI
   return (
     <Row
       label={feature.title}
-      description={test.description(needsModel ? <span className="text-destructive">Pick a model.</span> : undefined)}
+      description={test.description(needsModel ? <span className="text-destructive">Choose a model.</span> : undefined)}
     >
       <ModelPicker
         profileId={profile.id}

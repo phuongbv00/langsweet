@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentType, type Reac
 
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Logo } from "@/components/Logo"
 import { WindowFrame } from "@/components/WindowFrame"
 import { featureSettingsSections } from "@/features/registry"
 import { displayAccelerator } from "@/features/selection/accelerator"
@@ -40,27 +41,28 @@ export function Welcome() {
 
   return (
     <WindowFrame fill>
-      <header data-tauri-drag-region className="flex h-12 shrink-0 items-center justify-end pr-2.5">
-        <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={close}>
+      <header data-tauri-drag-region className="relative shrink-0 px-10 pt-9">
+        <Logo className="pointer-events-none h-11" />
+        <Button variant="ghost" size="icon-sm" aria-label="Close" className="absolute top-2.5 right-2.5" onClick={close}>
           <X />
         </Button>
       </header>
 
-      <main key={id} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-10 pt-2 pb-6">
+      <main key={id} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-10 pt-6 pb-4">
         <Component />
       </main>
 
-      <footer className="grid shrink-0 grid-cols-3 items-center border-t px-5 py-3.5">
+      <footer className="grid shrink-0 grid-cols-3 items-center border-t px-10 py-3.5">
         <div>
           {index > 0 && (
-            <Button variant="ghost" onClick={() => setIndex(index - 1)}>
+            <Button variant="ghost" className="-ml-2.5" onClick={() => setIndex(index - 1)}>
               Back
             </Button>
           )}
         </div>
         <div className="flex justify-center gap-1.5" role="img" aria-label={`Step ${index + 1} of ${steps.length}`}>
           {steps.map((step, i) => (
-            <span key={step.id} className={cn("size-1.5 rounded-full", i === index ? "bg-foreground" : "bg-foreground/20")} />
+            <span key={step.id} className={cn("h-1.5 rounded-full", i === index ? "w-5 bg-primary" : "w-1.5 bg-input")} />
           ))}
         </div>
         <div className="flex justify-end">
@@ -76,8 +78,8 @@ export function Welcome() {
 /** The title and explanation of a step. */
 function Heading({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="mb-6">
-      <h1 className="text-xl font-semibold">{title}</h1>
+    <div className="mb-5">
+      <h1 className="text-2xl font-bold">{title}</h1>
       <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{children}</p>
     </div>
   )
@@ -85,7 +87,7 @@ function Heading({ title, children }: { title: string; children: ReactNode }) {
 
 function Key({ children }: { children: ReactNode }) {
   return (
-    <kbd className="shrink-0 rounded-md border bg-background px-1.5 py-0.5 font-mono text-xs text-foreground">
+    <kbd className="shrink-0 rounded-sm border border-input bg-card px-1.5 py-0.5 font-sans text-xs font-semibold text-foreground">
       {children}
     </kbd>
   )
@@ -99,15 +101,15 @@ function FeaturesStep() {
         Translate from any app without leaving it. LangSweet stays in the{" "}
         {platform.os === "macos" ? "menu bar" : "system tray"}, ready when you press a shortcut.
       </Heading>
-      <ul className="flex flex-col gap-5">
+      <ul className="flex flex-col gap-4">
         {featureSettingsSections.map(({ id, icon: Icon, intro }) =>
           !intro || (intro.os && !intro.os.includes(platform.os)) ? null : (
             <li key={id} className="flex items-start gap-3.5">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-secondary-foreground">
                 <Icon className="size-4.5" />
               </span>
               <div className="min-w-0 flex-1">
-                <h2 className="text-sm font-medium">{intro.title}</h2>
+                <h2 className="text-sm font-semibold">{intro.title}</h2>
                 <p className="mt-0.5 text-[13px] leading-snug text-muted-foreground">{intro.description}</p>
               </div>
               {!platform.manualShortcuts && <Key>{displayAccelerator(intro.hotkey(settings))}</Key>}
@@ -123,8 +125,8 @@ function LanguageStep() {
   const { settings, catalog, update } = useSettings()
   return (
     <>
-      <Heading title="Which language do you want to read?">
-        Text in other languages is translated into this one. The language of the original text is detected for you.
+      <Heading title="Choose your language">
+        Text in other languages is translated into this one. The original language is detected automatically.
       </Heading>
       <Select
         value={settings.general.primaryLanguage}
@@ -155,14 +157,14 @@ function AccessStep() {
       </Heading>
       {platform.accessibilityTrusted ? (
         <p className="flex items-center gap-2 text-sm">
-          <CircleCheck className="size-4.5 text-green-600" /> Access granted
+          <CircleCheck className="size-4.5 text-success" /> Access granted
         </p>
       ) : (
         <>
           <ol className="mb-6 flex list-decimal flex-col gap-2 pl-5 text-sm">
             <li>Open System Settings with the button below.</li>
             <li>Turn on LangSweet in the Accessibility list.</li>
-            <li>Come back here.</li>
+            <li>Return to this window.</li>
           </ol>
           <Button className="self-start" onClick={() => app.openAccessibilitySettings()}>
             Open System Settings
@@ -216,7 +218,7 @@ function TryStep() {
 
   return (
     <>
-      <Heading title={translated ? "That's all there is to it" : "Try it"}>
+      <Heading title={translated ? "You are all set" : "Try it"}>
         {translated ? (
           "Select text in any other app and press the same shortcut."
         ) : platform.manualShortcuts ? (
@@ -240,14 +242,14 @@ function TryStep() {
         aria-label="Sample text"
         value={sampleFor(settings.general.primaryLanguage)}
         onClick={selectSample}
-        className="w-full shrink-0 resize-none rounded-lg border bg-transparent px-3 py-2.5 text-sm outline-none focus-visible:border-ring"
+        className="w-full shrink-0 resize-none rounded-lg border border-input bg-card px-3 py-2.5 text-sm outline-none focus-visible:border-ring"
       />
       {!platform.manualShortcuts && (
         <div className="mt-4 flex items-center justify-between gap-6">
           <p className={cn("text-[13px] leading-snug", failed ? "text-destructive" : "text-muted-foreground")}>
             {failed
-              ? "This shortcut could not be registered: another app may be using it. Click it to pick a different one."
-              : "Want another shortcut? Click it, then press the new one."}
+              ? "This shortcut is unavailable. Another app may be using it. Click it to choose a different one."
+              : "To change the shortcut, click it and press the new one."}
           </p>
           <HotkeyRecorder
             value={hotkey}
@@ -261,14 +263,14 @@ function TryStep() {
       )}
       <p className="mt-auto pt-5 text-xs leading-snug text-muted-foreground">
         {!profile ? (
-          "No provider is set up yet."
+          "No AI service has been set up."
         ) : free ? (
           <>You are using LangSweet Free. {FREE_NOTE}</>
         ) : (
           <>Translating with {profile.label}.</>
         )}{" "}
         <button className="text-foreground underline underline-offset-2" onClick={() => app.openSettings("providers")}>
-          {profile && !free ? "Change provider" : "Use your own API key"}
+          {profile && !free ? "Change AI service" : "Use your own API key"}
         </button>
       </p>
     </>

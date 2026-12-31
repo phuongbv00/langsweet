@@ -1,0 +1,14 @@
+{
+  "language": "en",
+  "target": "vi",
+  "about": "Pronouns and short answers that need the lines before them.",
+  "brief": "",
+  "lines": [
+    { "text": "Good morning everyone, let's start with the release plan.", "translation": "Chào buổi sáng mọi người, hãy bắt đầu với kế hoạch phát hành.", "terms": ["phát hành|release|ra mắt"], "voice": "Samantha" },
+    { "text": "The payment feature is not ready yet.", "translation": "Tính năng thanh toán vẫn chưa sẵn sàng.", "terms": ["thanh toán"], "voice": "Reed (English (US))" },
+    { "text": "How long will it take?", "translation": "Sẽ mất bao lâu?", "terms": ["bao lâu"], "voice": "Samantha" },
+    { "text": "Two more weeks, because the design review was late.", "translation": "Hai tuần nữa, vì buổi review thiết kế bị trễ.", "terms": ["hai tuần|2 tuần", "thiết kế"], "voice": "Reed (English (US))" },
+    { "text": "Then we should ship without it.", "translation": "Vậy thì chúng ta nên phát hành mà không có nó (tính năng đó).", "terms": ["không có"], "voice": "Samantha" },
+    { "text": "I agree. I will tell the customer today.", "translation": "Tôi đồng ý. Tôi sẽ báo cho khách hàng hôm nay.", "terms": ["khách", "hôm nay"], "voice": "Reed (English (US))" }
+  ]
+}

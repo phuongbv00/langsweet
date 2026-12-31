@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
 export function Section({ title, footer, children }: { title?: string; footer?: ReactNode; children: ReactNode }) {
   return (
     <section className="flex flex-col">
-      {title && <h2 className="mb-1 text-[15px] font-semibold">{title}</h2>}
+      {title && <h2 className="mb-1 text-base font-semibold text-secondary-foreground">{title}</h2>}
       <div className="divide-y">{children}</div>
       {footer && <div className="mt-2 text-xs text-muted-foreground">{footer}</div>}
     </section>
@@ -31,7 +31,7 @@ export function Row({
   return (
     <div className={cn("flex min-h-16 items-center justify-between gap-6 py-3.5", className)}>
       <div className="flex min-w-0 flex-col gap-1">
-        <Label htmlFor={htmlFor} className="text-sm font-normal">
+        <Label htmlFor={htmlFor} className="text-sm font-medium">
           {label}
         </Label>
         {description && <div className="text-[13px] leading-snug text-muted-foreground">{description}</div>}

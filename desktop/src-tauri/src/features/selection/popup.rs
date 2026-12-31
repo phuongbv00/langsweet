@@ -2,10 +2,10 @@
 
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WindowEvent};
+use tauri::{AppHandle, LogicalSize, Manager, PhysicalSize, WindowEvent};
 
 use super::SelectionState;
-use crate::app::windows::{self, FRAME_INSET, OverlayOptions};
+use crate::app::windows::{self, DesktopPoint, FRAME_INSET, OverlayOptions};
 
 pub const LABEL: &str = "popup";
 /// Width of the visible panel; the window adds `FRAME_INSET` on each side.
@@ -19,7 +19,7 @@ const WINDOW_MARGIN: f64 = SCREEN_MARGIN - FRAME_INSET;
 #[derive(Debug, Default)]
 pub struct PopupPlacement {
     /// Top-left corner the popup stays pinned to while its content grows.
-    anchor: PhysicalPosition<i32>,
+    anchor: DesktopPoint,
     shown_at: Option<Instant>,
 }
 
@@ -39,7 +39,9 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         }
         // The user dragged it: remember the new top-left.
         WindowEvent::Moved(position) => {
-            handle.state::<SelectionState>().popup.lock().unwrap().anchor = *position;
+            let scale = handle.get_webview_window(LABEL).and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
+            let top_left = DesktopPoint::from_physical(position.cast(), scale);
+            handle.state::<SelectionState>().popup.lock().unwrap().anchor = top_left;
         }
         _ => {}
     });
@@ -47,21 +49,18 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// Shows the popup with its top-left near `cursor` (or near the top-middle of the main screen).
-pub fn show(app: &AppHandle, cursor: Option<PhysicalPosition<i32>>) {
+pub fn show(app: &AppHandle, cursor: Option<DesktopPoint>) {
     let Some(window) = app.get_webview_window(LABEL) else { return };
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let size = window.outer_size().unwrap_or(PhysicalSize::new((WIDTH * scale) as u32, (160.0 * scale) as u32));
+    let Some(screen) = windows::screen_at(app, cursor) else { return };
+    let size = windows::logical_size(&window).unwrap_or(LogicalSize::new(WIDTH, 160.0));
 
     let wanted = match cursor {
         // The panel's top-left lands just above-left of the pointer.
-        Some(c) => PhysicalPosition::new(
-            c.x - ((16.0 + FRAME_INSET) * scale) as i32,
-            c.y - ((14.0 + FRAME_INSET) * scale) as i32,
-        ),
-        None => default_position(app, size),
+        Some(c) => screen.offset(c, -16.0 - FRAME_INSET, -14.0 - FRAME_INSET),
+        None => screen.at_fraction(size, 0.5, 0.2),
     };
-    let position = windows::clamp_to_work_area(app, wanted, size, WINDOW_MARGIN);
-    let _ = window.set_position(position);
+    let position = screen.fit(wanted, size, WINDOW_MARGIN);
+    windows::move_to(&window, position);
     {
         let state = app.state::<SelectionState>();
         let mut placement = state.popup.lock().unwrap();
@@ -78,15 +77,6 @@ pub fn show_again(app: &AppHandle) {
     app.state::<SelectionState>().popup.lock().unwrap().shown_at = Some(Instant::now());
     let _ = window.show();
     let _ = window.set_focus();
-}
-
-fn default_position(app: &AppHandle, size: PhysicalSize<u32>) -> PhysicalPosition<i32> {
-    let Some(monitor) = app.primary_monitor().ok().flatten() else { return PhysicalPosition::new(200, 200) };
-    let area = monitor.work_area();
-    PhysicalPosition::new(
-        area.position.x + (area.size.width as i32 - size.width as i32) / 2,
-        area.position.y + area.size.height as i32 / 5,
-    )
 }
 
 pub fn hide(app: &AppHandle) {
@@ -108,13 +98,15 @@ pub fn resize(app: &AppHandle, height: f64) {
     }
 
     let state = app.state::<SelectionState>();
-    let mut placement = state.popup.lock().unwrap();
-    let position = windows::clamp_to_work_area(app, placement.anchor, size, WINDOW_MARGIN);
-    if position != placement.anchor {
-        placement.anchor = position;
-    }
-    drop(placement);
-    if window.outer_position().ok() != Some(position) {
-        let _ = window.set_position(position);
+    let anchor = state.popup.lock().unwrap().anchor;
+    // The panel's corner: the window's own may be just outside the screen.
+    let corner = DesktopPoint { x: anchor.x + FRAME_INSET, y: anchor.y + FRAME_INSET };
+    let Some(screen) = windows::screen_at(app, Some(corner)) else { return };
+    let position = screen.fit(anchor, LogicalSize::new(WIDTH, height), WINDOW_MARGIN);
+    state.popup.lock().unwrap().anchor = position;
+    // Also when only the size changed: growing may have moved the top-left.
+    let at = window.outer_position().ok().map(|p| DesktopPoint::from_physical(p.cast(), scale));
+    if at.is_none_or(|at| (at.x - position.x).abs() > 0.5 || (at.y - position.y).abs() > 0.5) {
+        windows::move_to(&window, position);
     }
 }

@@ -79,17 +79,18 @@ impl GeneralSettings {
 pub struct FeatureSettings {
     pub selection: SelectionSettings,
     pub screenshot: ScreenshotSettings,
+    pub live: LiveSettings,
 }
 
 impl FeatureSettings {
     /// Every model choice of every feature. A new feature lists its own here.
     pub fn llm_choices(&self) -> Vec<&LlmChoice> {
-        vec![&self.selection.llm, &self.screenshot.llm]
+        vec![&self.selection.llm, &self.screenshot.llm, &self.live.llm]
     }
 
     /// The same, in the same order, to change them.
     fn llm_choices_mut(&mut self) -> Vec<&mut LlmChoice> {
-        vec![&mut self.selection.llm, &mut self.screenshot.llm]
+        vec![&mut self.selection.llm, &mut self.screenshot.llm, &mut self.live.llm]
     }
 }
 
@@ -119,6 +120,52 @@ impl Default for ScreenshotSettings {
     fn default() -> Self {
         Self { hotkey: "Alt+KeyS".into(), llm: LlmChoice::default() }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LiveSettings {
+    /// Global shortcut that opens the popup and starts or stops listening.
+    pub hotkey: String,
+    pub llm: LlmChoice,
+    pub audio: LiveAudio,
+    /// Its id (`live_microphones`); none, or one that is not there = the system's default.
+    pub microphone: Option<String>,
+    /// Id of the language that is spoken.
+    pub source_language: String,
+    /// Id of the language to translate into; none = the primary language.
+    pub target_language: Option<String>,
+    /// What the user notes about their talks: topic, names, terms.
+    pub context: String,
+    /// Keep the sound of a talk with its transcript, on this computer.
+    pub keep_audio: bool,
+}
+
+impl Default for LiveSettings {
+    fn default() -> Self {
+        Self {
+            hotkey: "Alt+KeyL".into(),
+            llm: LlmChoice::default(),
+            audio: LiveAudio::System,
+            microphone: None,
+            source_language: "ja".into(),
+            target_language: None,
+            context: String::new(),
+            keep_audio: true,
+        }
+    }
+}
+
+/// What to listen to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LiveAudio {
+    /// Everything the computer plays.
+    #[default]
+    System,
+    Microphone,
+    /// The others in a call, and the user.
+    Both,
 }
 
 impl Settings {
@@ -167,7 +214,7 @@ impl Settings {
             return Err("LangSweet Free is built in.".into());
         }
         if !profile.id.is_empty() {
-            let stored = self.profiles.iter_mut().find(|p| p.id == profile.id).ok_or("No such provider.")?;
+            let stored = self.profiles.iter_mut().find(|p| p.id == profile.id).ok_or("This AI service no longer exists.")?;
             stored.label = profile.label;
             stored.base_url = profile.base_url;
             return Ok(stored.clone());
@@ -489,7 +536,7 @@ mod tests {
 
     #[test]
     fn unknown_fields_are_ignored_and_garbage_resets() {
-        let settings = parse(json!({ "features": { "selection": { "hotkey": "Ctrl+KeyD", "x": 2 }, "live": { "x": 1 } } }));
+        let settings = parse(json!({ "features": { "selection": { "hotkey": "Ctrl+KeyD", "x": 2 }, "later": { "x": 1 } } }));
         assert_eq!(settings.features.selection.hotkey, "Ctrl+KeyD");
         assert_eq!(parse(json!("nonsense")), Settings::default());
     }
