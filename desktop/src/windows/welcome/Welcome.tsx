@@ -41,21 +41,21 @@ export function Welcome() {
 
   return (
     <WindowFrame fill>
-      <header data-tauri-drag-region className="flex h-12 shrink-0 items-center justify-between pr-2.5 pl-10">
-        <Logo className="pointer-events-none mt-5 h-11" />
-        <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={close}>
+      <header data-tauri-drag-region className="relative shrink-0 px-10 pt-9">
+        <Logo className="pointer-events-none h-11" />
+        <Button variant="ghost" size="icon-sm" aria-label="Close" className="absolute top-2.5 right-2.5" onClick={close}>
           <X />
         </Button>
       </header>
 
-      <main key={id} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-10 pt-5 pb-4">
+      <main key={id} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-10 pt-6 pb-4">
         <Component />
       </main>
 
-      <footer className="grid shrink-0 grid-cols-3 items-center border-t px-5 py-3.5">
+      <footer className="grid shrink-0 grid-cols-3 items-center border-t px-10 py-3.5">
         <div>
           {index > 0 && (
-            <Button variant="ghost" onClick={() => setIndex(index - 1)}>
+            <Button variant="ghost" className="-ml-2.5" onClick={() => setIndex(index - 1)}>
               Back
             </Button>
           )}

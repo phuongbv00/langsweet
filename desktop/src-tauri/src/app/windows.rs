@@ -30,7 +30,7 @@ pub fn reopen(app: &AppHandle) {
 /// The first window of a new install: language, permission, a first translation.
 pub fn open_welcome(app: &AppHandle) {
     if !focus(app, WELCOME_LABEL) {
-        open_page(app, WELCOME_LABEL, "Welcome to LangSweet", "welcome.html".into(), 540.0, 470.0);
+        open_page(app, WELCOME_LABEL, "Welcome to LangSweet", "welcome.html".into(), 540.0, 508.0);
     }
 }
 
