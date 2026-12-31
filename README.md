@@ -4,7 +4,7 @@ A desktop translator for **macOS, Windows and Linux**: **select text in any app 
 
 - Works with a **Claude API key** (default `claude-haiku-5-5`: fast and cheap; or pick any model from the list your account offers).
 - Or any **OpenAI-compatible** server: OpenAI, OpenRouter, Ollama, LM Studio…
-- **Providers**: Claude, OpenAI, OpenRouter, or any OpenAI-compatible server such as Ollama or LM Studio (Custom). Add as many as you like in Settings → Providers and switch between them with one click. Every feature uses the selected provider, each with its own model; switching starts them on that provider's lightest model (Claude Haiku, GPT Luna, DeepSeek Flash on OpenRouter).
+- **AI services**: Claude, OpenAI, OpenRouter, or any OpenAI-compatible server such as Ollama or LM Studio (Custom). Add as many as you like in Settings → AI Service and switch between them with one click. Every feature uses the selected service, each with its own model; switching starts them on that service's lightest model (Claude Haiku, GPT Luna, DeepSeek Flash on OpenRouter).
 - Automatic language detection: foreign text → your language (Vietnamese by default), text already in your language → English. Change it in Settings, or pick a target language right in the popup.
 - Single words come with pronunciation, part of speech, meanings and examples.
 - Markdown in the translation is rendered; Copy keeps the raw Markdown.
@@ -44,7 +44,7 @@ Intel Macs are not built by CI; build from source on one.
 
    The builds are not signed with an Apple Developer ID or a Windows code-signing certificate yet, so macOS and Windows warn before the first launch: see [Opening an unsigned build](#opening-an-unsigned-build).
 2. **Follow the Welcome window**, which opens the first time (later: tray icon → **Getting Started…**): it asks which language to translate into and lets you try a first translation. On macOS, click **Open System Settings** there and enable LangSweet in Privacy & Security → **Accessibility**, so it can read the text you select.
-3. **Pick a provider**: a new install translates right away with **LangSweet Free**, which needs no API key and has daily limits; your text, and what is said in a talk you translate live, goes through LangSweet's server to Anthropic (Claude). To use your own account instead, click **Add provider** in Settings → **Providers**, pick the type (Claude, OpenAI, OpenRouter, or Custom for a server such as Ollama), paste its API key and click **Add**: "Connected" means it worked. Then select it in the list. For Custom, also pick a model for each feature under **Models**.
+3. **Pick an AI service**: a new install translates right away with **LangSweet Free**, which needs no API key and has daily limits; your text, and what is said in a talk you translate live, goes through LangSweet's server to Anthropic (Claude). To use your own account instead, click **Add AI service** in Settings → **AI Service**, pick the type (Claude, OpenAI, OpenRouter, or Custom for a server such as Ollama), paste its API key and click **Add**: "Connected" means it worked. Then select it in the list. For Custom, also pick a model for each feature under **Models**.
 4. **Translate**: select text in any app and press **⌥T** (macOS) or **Alt+T** (Windows, Linux).
 
 LangSweet lives in the menu bar (macOS) or the system tray (Windows, Linux); open Settings from its icon.
@@ -87,7 +87,7 @@ LangSweet reads the PRIMARY selection, so there is no need to copy first, and Li
 | Translate the selection | Select text → **⌥T** / **Alt+T** (change in Settings → Selection) |
 | Translate part of the screen (macOS, Linux) | **⌥S** / **Alt+S**, then drag over it (change in Settings → Screenshot) |
 | Translate live speech (macOS; what the Mac plays needs macOS 14.4) | **⌥L** opens a popup that shows what is said and its translation; again to stop (change in Settings → Live). Speech is recognized on your Mac: Japanese, Vietnamese, English, Spanish, Italian, Portuguese. LangSweet Free translates about half an hour a day |
-| Read a live talk again, or get its minutes | **Transcripts** in the live popup or the menu bar. Talks are kept as text on your Mac until you delete them; **Write minutes** sends one to your provider for a summary, decisions and tasks |
+| Read a live talk again, or get its minutes | **Transcripts** in the live popup or the menu bar. Talks are kept as text on your Mac until you delete them; **Write minutes** sends one to your AI service for a summary, decisions and tasks |
 | Copy the translation | ⌘C / Ctrl+C in the popup or the Copy button |
 | Replace the selection with the translation | ⌘↩ / Ctrl+Enter in the popup or the Replace button |
 | Change the target language for this translation | The "Source → Target" menu at the top of the popup |

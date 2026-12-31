@@ -206,7 +206,7 @@ impl Settings {
             return Err("LangSweet Free is built in.".into());
         }
         if !profile.id.is_empty() {
-            let stored = self.profiles.iter_mut().find(|p| p.id == profile.id).ok_or("No such provider.")?;
+            let stored = self.profiles.iter_mut().find(|p| p.id == profile.id).ok_or("No such AI service.")?;
             stored.label = profile.label;
             stored.base_url = profile.base_url;
             return Ok(stored.clone());

@@ -17,7 +17,7 @@ import { useUpdateView } from "./UpdatesSection"
 const groups: SettingsSection[][] = [
   [
     { id: "general", title: "General", icon: Settings2, Component: GeneralSettings },
-    { id: "providers", title: "Providers", icon: KeyRound, Component: ProvidersSettings },
+    { id: "providers", title: "AI Service", icon: KeyRound, Component: ProvidersSettings },
   ],
   featureSettingsSections,
 ]

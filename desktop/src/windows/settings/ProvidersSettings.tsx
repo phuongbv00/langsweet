@@ -50,11 +50,11 @@ export function ProvidersSettings() {
   return (
     <>
       <Section
-        title="Providers"
-        footer={`Every feature translates with the selected provider. API keys are stored in ${KEY_STORE[platform.os]}.`}
+        title="AI Service"
+        footer={`LangSweet uses the selected service for everything. API keys are stored in ${KEY_STORE[platform.os]}.`}
       >
         {profiles.length > 0 && (
-          <div role="radiogroup" aria-label="Provider in use" className="divide-y">
+          <div role="radiogroup" aria-label="AI service in use" className="divide-y">
             {profiles.map((profile) =>
               editing === profile.id ? (
                 <ProviderForm key={profile.id} profile={profile} onCancel={() => setEditing(null)} onSaved={onSaved} />
@@ -74,14 +74,14 @@ export function ProvidersSettings() {
         ) : (
           <div className="py-3">
             <Button variant="outline" onClick={() => setEditing("new")}>
-              <Plus /> Add provider
+              <Plus /> Add AI service
             </Button>
           </div>
         )}
       </Section>
 
       {active && providerOf(active) !== "free" && (
-        <Section title="Models" footer="Selecting another provider resets these to its default model.">
+        <Section title="Models" footer="Selecting another service resets these to its default model.">
           {featureLlms
             .filter((f) => !f.os || f.os.includes(platform.os))
             .map((feature) => (

@@ -174,7 +174,7 @@ pub fn app_profile_remove(app: AppHandle, id: String) -> Result<(), String> {
 fn known(state: &SettingsState, id: &str) -> Result<(), String> {
     match state.get().profiles.iter().any(|p| p.id == id) {
         true => Ok(()),
-        false => Err("No such provider.".into()),
+        false => Err("No such AI service.".into()),
     }
 }
 
@@ -188,7 +188,7 @@ pub fn app_profile_get_key(id: String, state: State<SettingsState>, secrets: Sta
 #[tauri::command]
 pub async fn app_profile_models(app: AppHandle, id: String) -> Result<Vec<ModelInfo>, String> {
     let settings = app.state::<SettingsState>().get();
-    let profile = settings.profiles.iter().find(|p| p.id == id).ok_or("No such provider.")?;
+    let profile = settings.profiles.iter().find(|p| p.id == id).ok_or("No such AI service.")?;
     llm::models(&app, profile).await.map_err(|e| e.to_string())
 }
 
@@ -203,7 +203,7 @@ pub async fn app_free_quota(app: AppHandle) -> Result<Option<FreeQuota>, String>
 pub async fn app_test_connection(app: AppHandle, choice: LlmChoice) -> Result<String, String> {
     let settings = app.state::<SettingsState>().get();
     if settings.profile_of(&choice).is_none() {
-        return Err("Pick a provider first.".into());
+        return Err("Pick an AI service first.".into());
     }
     let provider = llm::provider(&app, &settings, &choice).await;
     let (system, user) = connection_test();

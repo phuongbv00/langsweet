@@ -278,7 +278,7 @@ function Detail({ info, onDelete }: { info: TranscriptInfo; onDelete: () => void
             </div>
           ) : (
             <Notice icon={<FileText />} title="No minutes yet">
-              <p>Summary, decisions, tasks and open questions. The transcript is sent to your provider to write them.</p>
+              <p>Summary, decisions, tasks and open questions. The transcript is sent to your AI service to write them.</p>
               <Button className="mt-3" disabled={!transcript} onClick={write}>
                 Write minutes
               </Button>

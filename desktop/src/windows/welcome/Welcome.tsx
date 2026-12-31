@@ -263,14 +263,14 @@ function TryStep() {
       )}
       <p className="mt-auto pt-5 text-xs leading-snug text-muted-foreground">
         {!profile ? (
-          "No provider is set up yet."
+          "No AI service is set up yet."
         ) : free ? (
           <>You are using LangSweet Free. {FREE_NOTE}</>
         ) : (
           <>Translating with {profile.label}.</>
         )}{" "}
         <button className="text-foreground underline underline-offset-2" onClick={() => app.openSettings("providers")}>
-          {profile && !free ? "Change provider" : "Use your own API key"}
+          {profile && !free ? "Change AI service" : "Use your own API key"}
         </button>
       </p>
     </>
